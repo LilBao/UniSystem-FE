@@ -390,3 +390,9 @@ export interface VisualGraphResponse {
 export interface HealthResponse {
   status: string;
 }
+
+// Pipeline 1: Rubric Scoring (G-EVAL CoT / Baseline)
+export * from './pipeline1';
+
+// Pipeline 2: Citation Verification & Reference Resolution
+export * from './pipeline2';

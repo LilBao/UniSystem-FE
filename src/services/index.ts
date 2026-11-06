@@ -8,5 +8,6 @@ export * from './submission.service';
 export * from './upload.service';
 export * from './reference.service';
 export * from './pipeline.service';
+export * from './mockP2Result';
 export * from './system.service';
 export { default as api } from './api';
