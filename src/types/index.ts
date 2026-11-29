@@ -150,7 +150,9 @@ export interface CourseMembershipSummary {
   course_name?: string | null;
   term?: string | null;
   role: CourseRole;
-  permissions: Permission[];
+  project_id?: string | null;
+  project_title?: string | null;
+  permissions?: Permission[];
 }
 
 export interface GroupMembershipSummary {
@@ -158,7 +160,7 @@ export interface GroupMembershipSummary {
   project_id: string;
   group_name?: string | null;
   role: GroupRole;
-  permissions: Permission[];
+  permissions?: Permission[];
 }
 
 export interface UserResponse {
@@ -215,10 +217,11 @@ export interface GroupMembershipResponse {
 
 export interface PermissionCheckRequest {
   permission: Permission;
-  course_id?: string | null;
-  project_id?: string | null;
-  group_id?: string | null;
-  submission_id?: string | null;
+  course_role?: CourseRole | null;
+  group_role?: GroupRole | null;
+  is_course_creator?: boolean;
+  require_course_membership?: boolean;
+  require_group_membership_for_student?: boolean;
 }
 
 export interface PermissionCheckResponse {
@@ -227,16 +230,222 @@ export interface PermissionCheckResponse {
   reason: string;
   matched_roles: string[];
   effective_permissions: Permission[];
-  course_id?: string | null;
-  project_id?: string | null;
-  group_id?: string | null;
-  submission_id?: string | null;
 }
 
 export interface PermissionMatrixResponse {
   global_roles: Record<string, Permission[]>;
   course_roles: Record<string, Permission[]>;
   group_roles: Record<string, Permission[]>;
+}
+
+// ============================================================================
+// Backend Academic Entities (Users, Courses, Projects, Groups, Rubrics)
+// ============================================================================
+export interface BackendUser {
+  id: string;
+  email: string;
+  display_name: string;
+  global_role: GlobalRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BackendUserListResponse {
+  items: BackendUser[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface UserMembershipsResponse {
+  user: BackendUser;
+  course_memberships: CourseMembershipSummary[];
+  group_memberships: GroupMembershipSummary[];
+}
+
+export type CourseStatus = 'draft' | 'active' | 'archived';
+
+export interface CourseResponse {
+  id: string;
+  code: string;
+  name: string;
+  term: string;
+  status: CourseStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CourseListResponse {
+  items: CourseResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CourseCreate {
+  code: string;
+  name: string;
+  term: string;
+  status?: CourseStatus;
+}
+
+export interface CourseMemberItem {
+  course_id: string;
+  user_id: string;
+  role: CourseRole;
+  email: string;
+  display_name: string;
+  created_at: string;
+}
+
+export interface CourseMemberListResponse {
+  items: CourseMemberItem[];
+  total: number;
+}
+
+export type ProjectStatus = 'draft' | 'open' | 'closed' | 'archived';
+
+export interface ProjectResponse {
+  id: string;
+  course_id: string;
+  title: string;
+  description?: string | null;
+  due_at?: string | null;
+  max_score: number | string;
+  status: ProjectStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectCreate {
+  title: string;
+  description?: string | null;
+  max_score?: number;
+  status?: ProjectStatus;
+}
+
+export type GroupStatus = 'active' | 'locked' | 'archived';
+
+export interface GroupMemberItem {
+  group_id: string;
+  project_id: string;
+  user_id: string;
+  role: GroupRole;
+  email: string;
+  display_name: string;
+  joined_at: string;
+}
+
+export interface GroupResponse {
+  id: string;
+  project_id: string;
+  name: string;
+  status: GroupStatus;
+  created_at: string;
+  updated_at: string;
+  members: GroupMemberItem[];
+}
+
+export interface GroupListResponse {
+  items: GroupResponse[];
+  total: number;
+}
+
+export interface GroupCreate {
+  name: string;
+  leader_user_id?: string | null;
+  member_user_ids?: string[];
+}
+
+export type RubricVersionStatus = 'draft' | 'published' | 'retired';
+
+export interface RubricCriterionDTO {
+  id?: string | null;
+  code: string;
+  title: string;
+  description: string;
+  weight: number | string;
+  min_score: number | string;
+  max_score: number | string;
+  ordinal: number;
+  grading_rules?: Record<string, unknown>;
+}
+
+export interface RubricVersionResponse {
+  id: string;
+  project_id: string;
+  version_no: number;
+  name: string;
+  is_cse_default: boolean;
+  status: RubricVersionStatus;
+  policy_version: string;
+  score_scale: string;
+  evaluation_count_per_criterion: number;
+  show_variance: boolean;
+  escalate_on_disagreement: boolean;
+  enable_code_audit: boolean;
+  enable_ai_signal: boolean;
+  published_at?: string | null;
+  created_by: string;
+  created_by_name?: string | null;
+  created_at: string;
+  criteria: RubricCriterionDTO[];
+}
+
+export interface RubricVersionListResponse {
+  project_id: string;
+  active_rubric_id?: string | null;
+  items: RubricVersionResponse[];
+  total: number;
+}
+
+export interface CseDefaultRubricResponse {
+  name: string;
+  is_cse_default: boolean;
+  policy_version: string;
+  score_scale: string;
+  evaluation_count_per_criterion: number;
+  show_variance: boolean;
+  escalate_on_disagreement: boolean;
+  enable_code_audit: boolean;
+  enable_ai_signal: boolean;
+  criteria: RubricCriterionDTO[];
+}
+
+export interface RubricVersionCreate {
+  name: string;
+  policy_version?: string;
+  score_scale?: string;
+  evaluation_count_per_criterion?: number;
+  show_variance?: boolean;
+  escalate_on_disagreement?: boolean;
+  enable_code_audit?: boolean;
+  enable_ai_signal?: boolean;
+  activate?: boolean;
+  criteria: Array<{
+    code: string;
+    title: string;
+    description: string;
+    weight: number;
+    min_score: number;
+    max_score: number;
+    ordinal: number;
+    grading_rules?: Record<string, unknown>;
+  }>;
+}
+
+export interface RubricVersionUpdate {
+  name?: string;
+  score_scale?: string;
+  evaluation_count_per_criterion?: number;
+  show_variance?: boolean;
+  escalate_on_disagreement?: boolean;
+  enable_code_audit?: boolean;
+  enable_ai_signal?: boolean;
+  criteria?: RubricVersionCreate['criteria'];
 }
 
 // Submissions, Artifacts & File Uploads
@@ -250,9 +459,34 @@ export interface SubmissionCreate {
   attempt_no?: number;
 }
 
+export type BackendSubmissionStatus =
+  | 'uploaded'
+  | 'validating'
+  | 'processing'
+  | 'requires_review'
+  | 'completed'
+  | 'failed'
+  | 'archived';
+
 export interface SubmissionResponse extends SubmissionCreate {
   id: string;
-  status: string;
+  status: BackendSubmissionStatus | string;
+  submitted_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SubmissionListResponse {
+  items: SubmissionResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface SubmissionDetailResponse extends SubmissionResponse {
+  artifacts: ArtifactResponse[];
+  pipeline_runs: PipelineRunResponse[];
 }
 
 export interface ArtifactCreate {
@@ -337,8 +571,18 @@ export interface MismatchWitness {
 
 export interface VisualGraphNodeData {
   label: string;
-  kind: 'CLAIM' | 'FILE' | 'CLASS' | 'FUNCTION' | 'ENTRYPOINT';
-  status: 'consistent' | 'mismatch' | 'unsupported' | 'neutral';
+  kind:
+    | 'CLAIM'
+    | 'FILE'
+    | 'CLASS'
+    | 'FUNCTION'
+    | 'ENTRYPOINT'
+    | 'FEATURE'
+    | 'MODULE'
+    | 'METHOD'
+    | 'INTERFACE'
+    | string;
+  status: 'consistent' | 'mismatch' | 'unsupported' | 'neutral' | string;
   is_important: boolean;
   importance_score: number;
   has_mismatch: boolean;
@@ -351,7 +595,7 @@ export interface VisualGraphNodeData {
 
 export interface VisualGraphNode {
   id: string;
-  type: 'claim_node' | 'code_node' | 'cluster_group';
+  type: 'claim_node' | 'code_node' | 'cluster_group' | string;
   data: VisualGraphNodeData;
 }
 
@@ -359,7 +603,17 @@ export interface VisualGraphEdge {
   id: string;
   source: string;
   target: string;
-  relation: 'verifies_against' | 'calls' | 'imports' | 'defines';
+  relation:
+    | 'verifies_against'
+    | 'calls'
+    | 'imports'
+    | 'defines'
+    | 'depends_on'
+    | 'declares'
+    | 'inherits'
+    | 'references'
+    | 'contains'
+    | string;
   is_mismatch: boolean;
   severity?: HighlightSeverity | null;
   discrepancy_details?: string | null;
@@ -393,6 +647,10 @@ export interface HealthResponse {
 
 // Pipeline 1: Rubric Scoring (G-EVAL CoT / Baseline)
 export * from './pipeline1';
+// Pipeline 3: Code-Report Consistency Detail
+export * from './pipeline3';
+// Pipeline 4: AI Text Likelihood Signals
+export * from './pipeline4';
 
 // Pipeline 2: Citation Verification & Reference Resolution
 export * from './pipeline2';

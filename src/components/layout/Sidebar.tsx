@@ -77,8 +77,8 @@ export const Sidebar: React.FC = () => {
     authService
       .checkPermission({
         permission: 'user:read',
-        course_id: user.course_memberships?.[0]?.course_id || null,
-        group_id: user.group_memberships?.[0]?.group_id || null,
+        course_role: user.course_memberships?.[0]?.role ?? null,
+        group_role: user.group_memberships?.[0]?.role ?? null,
       })
       .then((res) => {
         if (active && Array.isArray(res.effective_permissions)) {
@@ -226,14 +226,38 @@ export const Sidebar: React.FC = () => {
         {/* Classes Section */}
         <div className="p-4 mt-2">
           <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider block mb-2 px-1">
-            Lớp học
+            Lớp học của tôi
           </span>
-          <div className="p-2 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#0F5B46]"></span>
-              <span className="text-xs font-semibold text-gray-800">Đồ án chuyên ngành</span>
+          {user && user.course_memberships.length > 0 ? (
+            <div className="space-y-1">
+              {user.course_memberships.map((cm) => (
+                <Link
+                  key={cm.course_id}
+                  href={`/overview?courseId=${cm.course_id}`}
+                  className="block p-2 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-[#0F5B46] shrink-0" />
+                    <span className="text-xs font-semibold text-gray-800 truncate">
+                      {cm.course_code || cm.course_name || 'Lớp học phần'}
+                    </span>
+                  </div>
+                  {cm.project_title && (
+                    <div className="text-[10px] text-gray-500 pl-4 mt-0.5 truncate">
+                      {cm.project_title}
+                    </div>
+                  )}
+                </Link>
+              ))}
             </div>
-          </div>
+          ) : (
+            <Link
+              href="/members"
+              className="block p-2.5 rounded-lg border border-dashed border-gray-200 text-[11px] text-gray-500 hover:bg-gray-50 hover:text-[#0F5B46] transition-colors"
+            >
+              Chưa có lớp học nào · Tạo / tham gia lớp →
+            </Link>
+          )}
         </div>
       </div>
 

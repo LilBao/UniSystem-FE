@@ -25,8 +25,8 @@ export default function SignInPage() {
   const router = useRouter();
   const { login } = useAuth();
 
-  const [email, setEmail] = useState('admin@example.test');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -36,19 +36,29 @@ export default function SignInPage() {
     e.preventDefault();
     setError(null);
 
-    const cleanedEmail = (email.trim() || 'admin@example.test').toLowerCase();
-    const cleanedPassword = password || 'Password123!';
+    const cleanedEmail = email.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(cleanedEmail)) {
+      setError('Địa chỉ email không đúng định dạng (VD: gv1@hcmut.edu.vn).');
+      return;
+    }
+    if (!password) {
+      setError('Vui lòng nhập mật khẩu.');
+      return;
+    }
 
     try {
       setSubmitting(true);
       await login({
         email: cleanedEmail,
-        password: cleanedPassword,
+        password,
       });
       router.replace('/overview');
-    } catch {
-      // Ngay cả khi có lỗi ngoài dự kiến vẫn cho phép vào thẳng trang tổng quan
-      router.replace('/overview');
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Đăng nhập thất bại. Vui lòng kiểm tra lại email và mật khẩu.'
+      );
     } finally {
       setSubmitting(false);
     }

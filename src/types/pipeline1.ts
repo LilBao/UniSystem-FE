@@ -1,6 +1,16 @@
 export type ScoringMethod = 'zero_shot' | 'few_shot' | 'geval';
 export type P1ResultStatus = 'succeeded' | 'requires_review' | 'failed';
 
+export interface CriterionEvidenceItem {
+  block_id?: string | null;
+  claim_id?: string | null;
+  text: string;
+  section_title?: string | null;
+  page_no?: number | null;
+  block_type?: string;
+  relevance_score?: number | null;
+}
+
 export interface SingleScoreRun {
   run_index: number;
   raw_score: number;
@@ -34,7 +44,23 @@ export interface CriterionScoringResult {
   strengths: string[];
   weaknesses: string[];
   cited_evidence: string[];
+  evidence_items?: CriterionEvidenceItem[];
   improvement_suggestions: string[];
+}
+
+export interface DefenseQuestion {
+  topic: string;
+  related_criterion_code?: string | null;
+  page_no?: number | null;
+  section_title?: string | null;
+  question: string;
+  expected_points?: string;
+}
+
+export interface DefenseQuestionsResponse {
+  submission_id: string;
+  added_count: number;
+  defense_questions: DefenseQuestion[];
 }
 
 export interface Pipeline1DetailResult {
@@ -49,6 +75,9 @@ export interface Pipeline1DetailResult {
   mean_variance: number;
   requires_human_review: boolean;
   executive_summary: string;
+  key_strengths?: string[];
+  key_weaknesses?: string[];
+  defense_questions?: DefenseQuestion[];
   model_version?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
@@ -58,5 +87,6 @@ export interface Pipeline1DetailResult {
 
 export interface Pipeline1Config {
   scoring_method?: ScoringMethod;
+  force_rerun?: boolean;
 }
 

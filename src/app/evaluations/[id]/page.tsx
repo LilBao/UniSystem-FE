@@ -1,336 +1,516 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense } from 'react';
-import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   FileText,
   CheckCircle,
   AlertTriangle,
-  Sparkles,
-  Eye,
   MessageSquare,
   Check,
   ChevronLeft,
-  ChevronRight,
-  Maximize2,
-  HelpCircle,
-  BookOpen,
+  ChevronDown,
+  ChevronUp,
   MapPin,
-  Copy,
   GripVertical,
-  Download,
-  Award,
-  ArrowUpRight,
-  BarChart3,
-  Compass,
   X,
+  Highlighter,
+  ListChecks,
+  Minus,
+  Plus,
+  Sparkles,
+  Lightbulb,
+  RefreshCw,
+  Loader2,
+  AlertCircle,
+  Activity,
+  HelpCircle,
+  Copy,
+  Trash2,
 } from 'lucide-react';
 import { Topbar } from '@/components/layout/Topbar';
 import { EvaluationSubNav } from '@/components/layout/EvaluationSubNav';
-import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import {
-  MOCK_SUBMISSION_REPORT,
-  RubricCriterionMock,
-  ReportEvidenceItem,
-} from './mockEvaluationReportData';
+  PdfEvidenceViewer,
+  PdfJumpRequest,
+  PdfHighlightTarget,
+} from '@/components/evaluation/PdfEvidenceViewer';
+import {
+  pipelineService,
+  submissionService,
+  projectService,
+  groupService,
+} from '@/services';
+import {
+  CriterionEvidenceItem,
+  CriterionScoringResult,
+  Pipeline1DetailResult,
+} from '@/types';
+import { MOCK_SUBMISSION_REPORT } from './mockEvaluationReportData';
 
-// ============================================================================
-// BIỂU ĐỒ RADAR 5 MẢNG NỘI DUNG CỦA RIÊNG NHÓM (SVG MƯỢT, KHÔNG SO SÁNH LỚP)
-// ============================================================================
-function GroupInternalRadarChart({
-  pillars,
-  onSelectPillarPage,
-}: {
-  pillars: typeof MOCK_SUBMISSION_REPORT.pillars;
-  onSelectPillarPage: (page: number) => void;
-}) {
-  const size = 270;
-  const center = size / 2;
-  const radius = 92;
-  const levels = [2, 4, 6, 8, 10];
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_REAL_SUBMISSION_ID = '2387a33f-cb2d-40ef-808b-291348cb17c9';
 
-  const getCoordinates = (index: number, value: number, max = 10) => {
-    const angle = (Math.PI * 2 * index) / pillars.length - Math.PI / 2;
-    const r = (value / max) * radius;
-    return {
-      x: center + r * Math.cos(angle),
-      y: center + r * Math.sin(angle),
-    };
-  };
-
-  const polygonPoints = pillars
-    .map((p, idx) => {
-      const pt = getCoordinates(idx, p.score, p.maxScore);
-      return `${pt.x},${pt.y}`;
-    })
-    .join(' ');
-
-  return (
-    <div className="flex flex-col sm:flex-row items-center gap-6">
-      <div className="relative shrink-0">
-        <svg width={size} height={size} className="overflow-visible">
-          {/* Lưới ngũ giác các mức điểm 2, 4, 6, 8, 10 */}
-          {levels.map((lvl) => {
-            const pts = pillars
-              .map((_, idx) => {
-                const pt = getCoordinates(idx, lvl, 10);
-                return `${pt.x},${pt.y}`;
-              })
-              .join(' ');
-            return (
-              <polygon
-                key={lvl}
-                points={pts}
-                fill="none"
-                stroke={lvl === 8 ? '#A7F3D0' : '#E5E7EB'}
-                strokeWidth={lvl === 8 ? 1.5 : 1}
-                strokeDasharray={lvl === 8 ? '3 3' : undefined}
-              />
-            );
-          })}
-
-          {/* Trục từ tâm ra 5 đỉnh */}
-          {pillars.map((_, idx) => {
-            const end = getCoordinates(idx, 10, 10);
-            return (
-              <line
-                key={idx}
-                x1={center}
-                y1={center}
-                x2={end.x}
-                y2={end.y}
-                stroke="#E5E7EB"
-                strokeWidth={1}
-              />
-            );
-          })}
-
-          {/* Đa giác điểm thực tế của nhóm */}
-          <polygon
-            points={polygonPoints}
-            fill="rgba(15, 91, 70, 0.18)"
-            stroke="#0F5B46"
-            strokeWidth={2.5}
-          />
-
-          {/* Các điểm nút và nhãn từng mảng */}
-          {pillars.map((p, idx) => {
-            const pt = getCoordinates(idx, p.score, p.maxScore);
-            const labelPt = getCoordinates(idx, 12.3, 10);
-            const isLow = p.score < 7.0;
-
-            return (
-              <g key={p.id}>
-                <circle
-                  cx={pt.x}
-                  cy={pt.y}
-                  r={5}
-                  fill={isLow ? '#D97706' : '#0F5B46'}
-                  stroke="#FFFFFF"
-                  strokeWidth={2}
-                />
-                <text
-                  x={labelPt.x}
-                  y={labelPt.y}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  className="text-[11px] font-bold fill-gray-700"
-                >
-                  {p.shortName} ({p.score}đ)
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      {/* Chú giải chi tiết 5 mảng ngay bên cạnh */}
-      <div className="flex-1 space-y-2.5 w-full">
-        {pillars.map((p) => {
-          const firstPage = parseInt(p.pages.replace(/\D/g, ''), 10) || 4;
-          const isLow = p.score < 7.0;
-          return (
-            <div
-              key={p.id}
-              onClick={() => onSelectPillarPage(firstPage)}
-              className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                isLow
-                  ? 'bg-amber-50/60 border-amber-200 hover:bg-amber-50'
-                  : 'bg-gray-50/70 border-gray-200/80 hover:border-[#0F5B46]/50 hover:bg-emerald-50/30'
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-gray-900 truncate">{p.name}</span>
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600 shrink-0">
-                    {p.chapters} · {p.pages}
-                  </span>
-                </div>
-                <p className="text-[11px] text-gray-500 truncate mt-0.5">{p.summary}</p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="text-right">
-                  <span
-                    className={`text-sm font-extrabold ${
-                      isLow ? 'text-amber-700' : 'text-[#0F5B46]'
-                    }`}
-                  >
-                    {p.score.toFixed(1)}
-                  </span>
-                  <span className="text-[10px] text-gray-400">/10</span>
-                </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-gray-400" />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
+interface UiEvidenceItem extends PdfHighlightTarget {
+  blockType: string;
+  relevanceScore?: number | null;
 }
 
-// ============================================================================
-// COMPONENT CHÍNH: TRANG TỔNG QUAN & LỚP PHỦ XEM BÁO CÁO FULL-SCREEN
-// ============================================================================
-function EvaluationDetailRedesigned() {
+interface UiCriterionItem {
+  id: string;
+  code: string;
+  title: string;
+  weightPercent: number;
+  score: number;
+  aiMeanScore: number;
+  maxScore: number;
+  qualityBand: string;
+  verdict: string;
+  variance: number;
+  uncertaintyFlag: boolean;
+  rationale: string;
+  strengths: string[];
+  weaknesses: string[];
+  suggestions: string[];
+  runScores: number[];
+  evidences: UiEvidenceItem[];
+}
+
+function stripHtmlTags(raw: string): string {
+  return raw
+    .replace(/<tr[^>]*>/gi, ' ')
+    .replace(/<\/t[dh]>/gi, ' · ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/\s*·\s*·\s*/g, ' · ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripConsensusPrefix(text: string): string {
+  const cleaned = text.replace(/^Đánh giá đồng thuận[^\n]*:\s*\n?/i, '').trim();
+  return cleaned || text.trim();
+}
+
+function dedupeBullets(items: string[], limit = 4): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const cleaned = raw.trim().replace(/\.$/, '');
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase().replace(/\s+/g, ' ');
+    if (seen.has(key)) continue;
+    // Skip near-duplicates where one is already a prefix of another
+    let duplicate = false;
+    for (const prev of seen) {
+      if (prev.includes(key) || key.includes(prev)) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
+    seen.add(key);
+    out.push(raw.trim());
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function parseCitedEvidenceString(raw: string): { page: number | null; section: string } {
+  const pageMatch = raw.match(/Trang\s*(\d+)/i);
+  const page = pageMatch ? Number(pageMatch[1]) : null;
+  const secMatch = raw.match(/Mục:\s*([^\]|)]+)/i);
+  let section = secMatch ? secMatch[1].trim() : raw.replace(/^\[|\]$/g, '').trim();
+  section = section.replace(/^(Bằng chứng\s*\[[^\]]+\]\s*\(?)/i, '').trim();
+  return { page, section };
+}
+
+function getEvidenceTone(
+  score: number,
+  uncertaintyFlag: boolean
+): 'positive' | 'warning' | 'issue' {
+  if (score < 5.0) return 'issue';
+  if (score < 7.0 || uncertaintyFlag) return 'warning';
+  return 'positive';
+}
+
+function buildEvidencesForCriterion(crit: CriterionScoringResult): UiEvidenceItem[] {
+  const tone = getEvidenceTone(crit.mean_raw_score, crit.uncertainty_flag);
+  const rawItems: CriterionEvidenceItem[] = crit.evidence_items || [];
+  const results: UiEvidenceItem[] = [];
+  const usedKeys = new Set<string>();
+
+  const pushEvidence = (
+    page: number,
+    section: string,
+    quote: string,
+    blockType: string,
+    relevanceScore?: number | null
+  ) => {
+    const normSec = section.toLowerCase().trim();
+    const key = `${page}:${normSec.slice(0, 32)}`;
+    if (usedKeys.has(key)) return;
+    usedKeys.add(key);
+    results.push({
+      id: `${crit.criterion_id}-ev-${results.length + 1}`,
+      page,
+      label: section || `Trang ${page}`,
+      section: section ? `${section} (Trang ${page})` : `Trang ${page}`,
+      quote: stripHtmlTags(quote).slice(0, 360),
+      type: tone,
+      blockType,
+      relevanceScore,
+    });
+  };
+
+  // 1. Prioritize evidences explicitly cited by the LLM and match them with real DB text_snapshot
+  for (const cited of crit.cited_evidence || []) {
+    const { page, section } = parseCitedEvidenceString(cited);
+    if (!page || page < 1) continue;
+
+    const matchedDb = rawItems.find(
+      (item) =>
+        item.page_no === page &&
+        item.section_title &&
+        section &&
+        (item.section_title.toLowerCase().includes(section.toLowerCase().slice(0, 14)) ||
+          section.toLowerCase().includes(item.section_title.toLowerCase().slice(0, 14)))
+    ) || rawItems.find((item) => item.page_no === page && item.text.trim().length > 25);
+
+    pushEvidence(
+      page,
+      matchedDb?.section_title || section,
+      matchedDb?.text || section || cited,
+      matchedDb?.block_type || 'text',
+      matchedDb?.relevance_score
+    );
+    if (results.length >= 4) break;
+  }
+
+  // 2. Fill up to 4 items from top retrieved evidence_items with valid page numbers
+  for (const item of rawItems) {
+    if (results.length >= 4) break;
+    if (!item.page_no || item.page_no < 1) continue;
+    if (item.text.trim().length < 20) continue;
+    pushEvidence(
+      item.page_no,
+      item.section_title || `Trang ${item.page_no}`,
+      item.text,
+      item.block_type || 'text',
+      item.relevance_score
+    );
+  }
+
+  return results;
+}
+
+function mapPipeline1ToUiCriteria(detail: Pipeline1DetailResult): UiCriterionItem[] {
+  return detail.criteria_results.map((c) => ({
+    id: c.criterion_id,
+    code: c.criterion_code,
+    title: c.criterion_title,
+    weightPercent: Math.round(Number(c.weight) * 1000) / 10,
+    score: Number(c.mean_raw_score.toFixed(1)),
+    aiMeanScore: c.mean_raw_score,
+    maxScore: c.max_score || 10,
+    qualityBand: c.quality_band || (c.mean_raw_score >= 7.0 ? 'good' : 'average'),
+    verdict: c.verdict || 'PASS',
+    variance: c.variance,
+    uncertaintyFlag: c.uncertainty_flag,
+    rationale: stripConsensusPrefix(c.consensus_rationale || ''),
+    strengths: dedupeBullets(c.strengths || [], 4),
+    weaknesses: dedupeBullets(c.weaknesses || [], 4),
+    suggestions: dedupeBullets(c.improvement_suggestions || [], 3),
+    runScores: (c.runs || []).map((r) => r.raw_score),
+    evidences: buildEvidencesForCriterion(c),
+  }));
+}
+
+function getRankLabel(score: number): string {
+  if (score >= 8.5) return 'Xuất sắc';
+  if (score >= 7.0) return 'Khá – Tốt';
+  if (score >= 5.0) return 'Trung bình';
+  return 'Cần cải thiện';
+}
+
+function EvaluationDetailMinimal() {
   const params = useParams();
-  const evaluationId = (params?.id as string) || MOCK_SUBMISSION_REPORT.id;
+  const routeId = (params?.id as string) || DEFAULT_REAL_SUBMISSION_ID;
+  const targetSubmissionId = UUID_REGEX.test(routeId) ? routeId : DEFAULT_REAL_SUBMISSION_ID;
 
-  // State danh sách 10 tiêu chí (cho phép giảng viên chỉnh sửa điểm từng mục trực tiếp)
-  const [criteriaList, setCriteriaList] = useState<RubricCriterionMock[]>(
-    MOCK_SUBMISSION_REPORT.criteria
-  );
+  // Live Pipeline 1 & Submission Metadata State
+  const [loading, setLoading] = useState(true);
+  const [runningP1, setRunningP1] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [p1Result, setP1Result] = useState<Pipeline1DetailResult | null>(null);
+  const [criteriaList, setCriteriaList] = useState<UiCriterionItem[]>([]);
 
-  // Bộ lọc tiêu chí ở trang ngoài và trong Split View
+  const [meta, setMeta] = useState<{
+    projectTitle: string;
+    groupName: string;
+    attemptNo: number;
+    pdfTotalPages: number;
+  }>({
+    projectTitle: MOCK_SUBMISSION_REPORT.projectName,
+    groupName: MOCK_SUBMISSION_REPORT.groupName,
+    attemptNo: 2,
+    pdfTotalPages: MOCK_SUBMISSION_REPORT.pdfTotalPages,
+  });
+
+  // UI view state
+  const [activeTab, setActiveTab] = useState<'grading' | 'defense' | 'summary'>('grading');
   const [criterionFilter, setCriterionFilter] = useState<'all' | 'review' | 'good'>('all');
+  const [expandedCriterionId, setExpandedCriterionId] = useState<string | null>(null);
+  const [copiedQuestionIdx, setCopiedQuestionIdx] = useState<number | null>(null);
 
-  // Chế độ hiển thị biểu đồ ở Phần 1: 'radar' (Ngũ giác năng lực của nhóm) | 'bars' (Thanh đóng góp trọng số)
-  const [chartMode, setChartMode] = useState<'radar' | 'bars'>('radar');
+  // Defense questions interactive state
+  const [generatingQuestions, setGeneratingQuestions] = useState(false);
+  const [questionTargetCrit, setQuestionTargetCrit] = useState<string>('');
+  const [isAddQuestionModalOpen, setIsAddQuestionModalOpen] = useState(false);
+  const [savingQuestion, setSavingQuestion] = useState(false);
+  const [manualQuestion, setManualQuestion] = useState({
+    topic: '',
+    related_criterion_code: '',
+    page_no: '',
+    question: '',
+    expected_points: '',
+  });
 
-  // State duyệt đề án & nhận xét của giảng viên
+  // Approval & instructor comment
   const [isApproved, setIsApproved] = useState(false);
   const [isCommentModalOpen, setIsCommentModalOpen] = useState(false);
-  const [teacherComment, setTeacherComment] = useState(
-    'Báo cáo đồ án Hệ thống rạp phim CMS được đầu tư nghiêm túc, phân tích quy trình đặt vé, bảng quy tắc nghiệp vụ và thiết kế Class Diagram rất chi tiết. Nhóm cần bổ sung kết quả chạy kiểm thử tải thực tế (Mục 10.2.3) và làm rõ cơ chế giải phóng ghế tạm thời khi bảo vệ.'
-  );
-  const [copiedQuestionId, setCopiedQuestionId] = useState<string | null>(null);
+  const [teacherComment, setTeacherComment] = useState('');
 
-  // ==========================================================================
-  // STATE CHO PHẦN 2: FULL-SCREEN SPLIT VIEW (PDF BÊN TRÁI - CHẤM ĐIỂM BÊN PHẢI)
-  // ==========================================================================
+  // Full-screen Split PDF & Evidence Highlight Workspace
   const [isPdfOverlayOpen, setIsPdfOverlayOpen] = useState(false);
-  const [currentPdfPage, setCurrentPdfPage] = useState<number>(1);
-  const [activeCriterionId, setActiveCriterionId] = useState<string>('crit-01');
-  const [activeEvidence, setActiveEvidence] = useState<ReportEvidenceItem | null>(
-    MOCK_SUBMISSION_REPORT.criteria[0].evidences[0]
-  );
+  const [currentPdfPage, setCurrentPdfPage] = useState<number>(4);
+  const [jumpRequest, setJumpRequest] = useState<PdfJumpRequest | null>(null);
+  const [activeCriterionId, setActiveCriterionId] = useState<string | null>(null);
+  const [activeEvidence, setActiveEvidence] = useState<UiEvidenceItem | null>(null);
+  const [highlightEnabled, setHighlightEnabled] = useState<boolean>(true);
 
-  // State kéo thả chuột điều chỉnh độ rộng Trái / Phải (Resizable Split Pane)
-  const [leftPanePercent, setLeftPanePercent] = useState<number>(56); // Mặc định 56% PDF - 44% Chấm điểm
+  // Resizable split pane
+  const [leftPanePercent, setLeftPanePercent] = useState<number>(58);
   const [isDraggingSplit, setIsDraggingSplit] = useState<boolean>(false);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Tính tổng điểm tự động theo trọng số của 10 tiêu chí
+  const loadEvaluationData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [subRes, p1Res] = await Promise.all([
+        submissionService.getSubmissionDetail(targetSubmissionId).catch(() => null),
+        pipelineService.getPipeline1Results(targetSubmissionId).catch(() => null),
+      ]);
+
+      if (subRes) {
+        let projectTitle = MOCK_SUBMISSION_REPORT.projectName;
+        let groupName = MOCK_SUBMISSION_REPORT.groupName;
+        try {
+          const [proj, groupsRes] = await Promise.all([
+            projectService.getProject(subRes.project_id).catch(() => null),
+            groupService.listGroups(subRes.project_id).catch(() => null),
+          ]);
+          if (proj?.title) projectTitle = proj.title;
+          const grp = groupsRes?.items.find((g) => g.id === subRes.group_id);
+          if (grp?.name) groupName = grp.name;
+        } catch {
+          // keep fallback metadata
+        }
+        setMeta((prev) => ({
+          ...prev,
+          projectTitle,
+          groupName,
+          attemptNo: subRes.attempt_no || 1,
+        }));
+      }
+
+      if (p1Res && p1Res.criteria_results && p1Res.criteria_results.length > 0) {
+        setP1Result(p1Res);
+        const mapped = mapPipeline1ToUiCriteria(p1Res);
+        setCriteriaList(mapped);
+        setTeacherComment((prev) => prev || p1Res.executive_summary || '');
+        if (mapped[0]) {
+          setActiveCriterionId(mapped[0].id);
+          setActiveEvidence(mapped[0].evidences[0] || null);
+        }
+      } else {
+        setP1Result(null);
+        setCriteriaList([]);
+      }
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể tải kết quả đánh giá Pipeline 1.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [targetSubmissionId]);
+
+  useEffect(() => {
+    loadEvaluationData();
+  }, [loadEvaluationData]);
+
+  const handleRunPipeline1 = async (forceRerun = false) => {
+    setRunningP1(true);
+    setLoadError(null);
+    try {
+      await pipelineService.runPipeline1(targetSubmissionId, {
+        scoring_method: 'geval',
+        force_rerun: forceRerun,
+      });
+      await loadEvaluationData();
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể chạy Pipeline 1. Vui lòng kiểm tra Backend và Ollama/LLM.'
+      );
+    } finally {
+      setRunningP1(false);
+    }
+  };
+
+  const handleCopyQuestion = (idx: number, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedQuestionIdx(idx);
+    setTimeout(() => setCopiedQuestionIdx(null), 1800);
+  };
+
+  const handleGenerateMoreQuestions = async () => {
+    setGeneratingQuestions(true);
+    setLoadError(null);
+    try {
+      const res = await pipelineService.generateMoreDefenseQuestions(targetSubmissionId, {
+        count: 3,
+        criterion_code: questionTargetCrit || null,
+      });
+      setP1Result((prev) =>
+        prev ? { ...prev, defense_questions: res.defense_questions } : prev
+      );
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể sinh thêm câu hỏi phản biện.'
+      );
+    } finally {
+      setGeneratingQuestions(false);
+    }
+  };
+
+  const handleAddManualQuestion = async () => {
+    if (!manualQuestion.topic.trim() || !manualQuestion.question.trim()) return;
+    setSavingQuestion(true);
+    setLoadError(null);
+    try {
+      const pageNum = manualQuestion.page_no.trim()
+        ? Number(manualQuestion.page_no.trim())
+        : null;
+      const res = await pipelineService.addManualDefenseQuestion(targetSubmissionId, {
+        topic: manualQuestion.topic.trim(),
+        related_criterion_code: manualQuestion.related_criterion_code || null,
+        page_no: pageNum && pageNum > 0 ? pageNum : null,
+        question: manualQuestion.question.trim(),
+        expected_points: manualQuestion.expected_points.trim(),
+      });
+      setP1Result((prev) =>
+        prev ? { ...prev, defense_questions: res.defense_questions } : prev
+      );
+      setIsAddQuestionModalOpen(false);
+      setManualQuestion({
+        topic: '',
+        related_criterion_code: '',
+        page_no: '',
+        question: '',
+        expected_points: '',
+      });
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể lưu câu hỏi phản biện.'
+      );
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
+
+  const handleDeleteQuestion = async (idx: number) => {
+    setLoadError(null);
+    try {
+      const res = await pipelineService.deleteDefenseQuestion(targetSubmissionId, idx);
+      setP1Result((prev) =>
+        prev ? { ...prev, defense_questions: res.defense_questions } : prev
+      );
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Không thể xóa câu hỏi phản biện.'
+      );
+    }
+  };
+
   const calculatedTotalScore = useMemo(() => {
+    if (criteriaList.length === 0) return 0;
+    const totalWeight = criteriaList.reduce((acc, item) => acc + item.weightPercent, 0) || 100;
     const sum = criteriaList.reduce(
-      (acc, item) => acc + (item.proposedScore * item.weight) / 100,
+      (acc, item) => acc + item.score * (item.weightPercent / totalWeight),
       0
     );
     return Number(sum.toFixed(2));
   }, [criteriaList]);
 
-  // Lọc danh sách tiêu chí
+  const needReviewCount = useMemo(
+    () => criteriaList.filter((c) => c.uncertaintyFlag || c.score < 7.0).length,
+    [criteriaList]
+  );
+
   const filteredCriteria = useMemo(() => {
     return criteriaList.filter((c) => {
-      if (criterionFilter === 'review') return c.proposedScore < 7.5 || c.status !== 'good';
-      if (criterionFilter === 'good') return c.proposedScore >= 7.5 && c.status === 'good';
+      const needsAttention = c.uncertaintyFlag || c.score < 7.0;
+      if (criterionFilter === 'review') return needsAttention;
+      if (criterionFilter === 'good') return !needsAttention;
       return true;
     });
   }, [criteriaList, criterionFilter]);
 
-  const needReviewCount = useMemo(
-    () => criteriaList.filter((c) => c.proposedScore < 7.5 || c.status !== 'good').length,
-    [criteriaList]
-  );
-
-  // Cập nhật điểm của 1 tiêu chí
   const handleUpdateCriterionScore = (criterionId: string, newScore: number) => {
     const clamped = Math.max(0, Math.min(10, Number(newScore.toFixed(1))));
     setCriteriaList((prev) =>
-      prev.map((c) =>
-        c.id === criterionId
-          ? {
-              ...c,
-              proposedScore: clamped,
-              status: clamped >= 7.5 ? 'good' : clamped >= 6.5 ? 'review' : 'low',
-            }
-          : c
-      )
+      prev.map((c) => (c.id === criterionId ? { ...c, score: clamped } : c))
     );
   };
 
-  // Mở Full-screen PDF Overlay và nhảy tới đúng trang / bằng chứng
+  const triggerPdfJump = useCallback((page: number, evidenceId?: string) => {
+    setCurrentPdfPage(page);
+    setJumpRequest({ page, evidenceId, nonce: Date.now() + Math.random() });
+  }, []);
+
   const openPdfAtEvidence = useCallback(
-    (criterion: RubricCriterionMock, evidence?: ReportEvidenceItem) => {
+    (criterion: UiCriterionItem, evidence?: UiEvidenceItem) => {
       const targetEv = evidence || criterion.evidences[0] || null;
+      const targetPage = targetEv ? targetEv.page : 1;
       setActiveCriterionId(criterion.id);
-      if (targetEv) {
-        setActiveEvidence(targetEv);
-        setCurrentPdfPage(targetEv.page);
-      }
+      setActiveEvidence(targetEv);
+      setHighlightEnabled(true);
       setIsPdfOverlayOpen(true);
+      triggerPdfJump(targetPage, targetEv?.id);
     },
-    []
+    [triggerPdfJump]
   );
 
-  const openPdfAtPage = useCallback(
-    (page: number, criterionCode?: string) => {
-      setCurrentPdfPage(page);
-      if (criterionCode) {
-        const found = criteriaList.find((c) => c.code === criterionCode);
-        if (found) {
-          setActiveCriterionId(found.id);
-          const matchedEv =
-            found.evidences.find((e) => e.page === page) || found.evidences[0] || null;
-          setActiveEvidence(matchedEv);
-        }
-      } else {
-        // Tìm bằng chứng gần trang đó nhất nếu có
-        for (const c of criteriaList) {
-          const ev = c.evidences.find((e) => e.page === page);
-          if (ev) {
-            setActiveCriterionId(c.id);
-            setActiveEvidence(ev);
-            break;
-          }
-        }
-      }
-      setIsPdfOverlayOpen(true);
-    },
-    [criteriaList]
-  );
-
-  // Xử lý kéo chuột điều chỉnh tỷ lệ Trái / Phải trong Full-screen Split View
+  // Drag split bar
   useEffect(() => {
     if (!isDraggingSplit) return;
-
     const handleMouseMove = (e: MouseEvent) => {
       if (!splitContainerRef.current) return;
       const rect = splitContainerRef.current.getBoundingClientRect();
       const rawPercent = ((e.clientX - rect.left) / rect.width) * 100;
-      // Giới hạn tỷ lệ kéo từ 25% đến 75% để không bị che khuất hoàn toàn 1 bên
-      const clamped = Math.max(25, Math.min(75, rawPercent));
-      setLeftPanePercent(Number(clamped.toFixed(1)));
+      setLeftPanePercent(Number(Math.max(30, Math.min(72, rawPercent)).toFixed(1)));
     };
-
-    const handleMouseUp = () => {
-      setIsDraggingSplit(false);
-    };
+    const handleMouseUp = () => setIsDraggingSplit(false);
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
@@ -340,1119 +520,1351 @@ function EvaluationDetailRedesigned() {
     };
   }, [isDraggingSplit]);
 
-  // Khóa cuộn trang nền khi đang mở Full-screen Overlay
+  // Lock background scroll & Escape shortcut when PDF overlay is open
   useEffect(() => {
-    if (isPdfOverlayOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
+    if (!isPdfOverlayOpen) {
       document.body.style.overflow = '';
+      return;
     }
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPdfOverlayOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [isPdfOverlayOpen]);
 
-  const handleCopyQuestion = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedQuestionId(id);
-    setTimeout(() => setCopiedQuestionId(null), 2000);
-  };
-
-  // Vòng tròn SVG hiển thị điểm tổng kết
-  const scoreRingRadius = 46;
-  const scoreRingCircumference = 2 * Math.PI * scoreRingRadius;
-  const scoreRingOffset =
-    scoreRingCircumference - (calculatedTotalScore / 10) * scoreRingCircumference;
+  // Hero Score Ring geometry (88x88)
+  const ringRadius = 36;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (calculatedTotalScore / 10) * ringCircumference;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#F8FAFC] min-h-screen">
       <Topbar
         breadcrumbs={[
           { label: 'Danh sách bài đánh giá', href: '/overview' },
-          { label: MOCK_SUBMISSION_REPORT.projectName },
+          { label: meta.projectTitle },
         ]}
       />
 
-      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* ================================================================ */}
-        {/* 1. HEADER ĐỀ TÀI & NÚT MỞ XEM BÁO CÁO ĐỐI CHIẾU FULL-SCREEN       */}
-        {/* ================================================================ */}
-        <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="success" size="sm">
-                {MOCK_SUBMISSION_REPORT.courseName}
-              </Badge>
-              <Badge variant="neutral" size="sm">
-                {MOCK_SUBMISSION_REPORT.submissionRound}
-              </Badge>
-              <span className="text-xs text-gray-400">
-                Nộp lúc: {MOCK_SUBMISSION_REPORT.submittedAt}
-              </span>
-            </div>
-
-            <h1 className="text-xl md:text-2xl font-extrabold text-gray-900 tracking-tight">
-              {MOCK_SUBMISSION_REPORT.projectName}
+      <div className="px-6 py-6 md:px-10 max-w-6xl mx-auto w-full space-y-5">
+        {/* 1. Calm Single-Row Header */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight truncate">
+              {meta.projectTitle}
             </h1>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-              <span className="font-semibold text-[#0F5B46]">
-                {MOCK_SUBMISSION_REPORT.advisor}
-              </span>
-              <span>·</span>
-              {MOCK_SUBMISSION_REPORT.members.map((m) => (
-                <span key={m.studentId} className="inline-flex items-center gap-1">
-                  <strong className="text-gray-800">{m.name}</strong>
-                  <span className="text-gray-400">({m.studentId})</span>
-                </span>
-              ))}
-            </div>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              {meta.groupName} · Lần nộp {meta.attemptNo}
+              {p1Result?.model_version ? ` · ${p1Result.model_version}` : ''}
+              {p1Result?.scoring_method ? ` · ${p1Result.scoring_method.toUpperCase()}` : ''}
+            </p>
           </div>
 
-          {/* Cụm nút hành động nổi bật */}
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              onClick={() => openPdfAtPage(1, 'CRIT-01')}
-              className="px-4 py-2.5 rounded-xl bg-[#0F5B46] hover:bg-[#0B4635] text-white font-semibold text-xs md:text-sm shadow-sm hover:shadow transition-all flex items-center gap-2 cursor-pointer"
-            >
-              <FileText className="w-4 h-4" />
-              <span>Xem Báo Cáo & Đối Chiếu Bằng Chứng</span>
-              <span className="ml-1 px-2 py-0.5 text-[11px] bg-white/20 rounded-full font-bold">
-                36 trang PDF
-              </span>
-            </button>
-
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Button
               variant="outline"
-              size="md"
+              size="sm"
               onClick={() => setIsCommentModalOpen(true)}
-              icon={<MessageSquare className="w-4 h-4" />}
+              icon={<MessageSquare className="w-3.5 h-3.5" />}
             >
               Nhận xét
             </Button>
 
-            <Button
-              variant={isApproved ? 'secondary' : 'primary'}
-              size="md"
-              onClick={() => setIsApproved(true)}
-              icon={<CheckCircle className="w-4 h-4" />}
-            >
-              {isApproved ? `Đã duyệt (${calculatedTotalScore}đ)` : `Duyệt điểm (${calculatedTotalScore}đ)`}
-            </Button>
+            {criteriaList.length > 0 && (
+              <Button
+                variant={isApproved ? 'secondary' : 'primary'}
+                size="sm"
+                onClick={() => setIsApproved(true)}
+                icon={<CheckCircle className="w-3.5 h-3.5" />}
+              >
+                {isApproved
+                  ? `Đã duyệt · ${calculatedTotalScore.toFixed(2)}`
+                  : `Duyệt điểm · ${calculatedTotalScore.toFixed(2)}`}
+              </Button>
+            )}
           </div>
-        </div>
+        </header>
 
-        {/* Thanh điều hướng phụ sang các trang con */}
-        <Suspense fallback={<div className="h-10 bg-gray-100 rounded-xl animate-pulse" />}>
-          <EvaluationSubNav evaluationId={evaluationId} />
+        {/* Sub-navigation across Evaluation modules */}
+        <Suspense fallback={<div className="h-10 bg-slate-100 rounded-xl animate-pulse" />}>
+          <EvaluationSubNav evaluationId={targetSubmissionId} />
         </Suspense>
 
-        {/* ================================================================ */}
-        {/* 2. KHU VỰC BIỂU ĐỒ TRỰC QUAN (CHỈ CỦA RIÊNG NHÓM - KHÔNG SO LỚP) */}
-        {/* ================================================================ */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Cột Trái (4/12): Vòng tròn Điểm Tổng Kết & Sức Khỏe Đồ Án */}
-          <Card padding="md" className="lg:col-span-4 flex flex-col justify-between space-y-5">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                  Điểm Đánh Giá Tổng Hợp
-                </span>
-                <Badge variant={isApproved ? 'success' : 'info'} size="sm">
-                  {isApproved ? 'Đã phê duyệt' : 'Đề xuất tự động'}
-                </Badge>
-              </div>
-
-              {/* Vòng tròn điểm */}
-              <div className="my-5 flex items-center gap-5">
-                <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
-                  <svg className="w-28 h-28 -rotate-90" viewBox="0 0 110 110">
-                    <circle
-                      cx="55"
-                      cy="55"
-                      r={scoreRingRadius}
-                      fill="none"
-                      stroke="#E5E7EB"
-                      strokeWidth="9"
-                    />
-                    <circle
-                      cx="55"
-                      cy="55"
-                      r={scoreRingRadius}
-                      fill="none"
-                      stroke="#0F5B46"
-                      strokeWidth="9"
-                      strokeLinecap="round"
-                      strokeDasharray={scoreRingCircumference}
-                      strokeDashoffset={scoreRingOffset}
-                      className="transition-all duration-500"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-2xl font-extrabold text-[#0F5B46]">
-                      {calculatedTotalScore.toFixed(2)}
-                    </span>
-                    <span className="text-[10px] font-semibold text-gray-400">trên 10.0</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-[#0F5B46] text-xs font-bold border border-emerald-200">
-                    <Award className="w-3.5 h-3.5" />
-                    <span>Xếp loại: Khá – Tốt</span>
-                  </div>
-                  <p className="text-xs text-gray-600 leading-relaxed">
-                    Tổng hợp theo trọng số của <strong>10 tiêu chí Rubric</strong> và{' '}
-                    <strong>21 đoạn bằng chứng</strong> trích xuất trực tiếp từ báo cáo PDF.
-                  </p>
-                </div>
-              </div>
-
-              {/* 3 Chỉ số sức khỏe nhanh của bài nộp */}
-              <div className="space-y-2.5 pt-3 border-t border-gray-100 text-xs">
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-gray-50 border border-gray-200/70">
-                  <span className="flex items-center gap-2 text-gray-700 font-medium">
-                    <CheckCircle className="w-4 h-4 text-emerald-600" />
-                    Tiêu chí đạt mức Tốt (≥ 7.5đ)
-                  </span>
-                  <strong className="text-emerald-700">
-                    {10 - needReviewCount} / 10 mục
-                  </strong>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/70">
-                  <span className="flex items-center gap-2 text-amber-900 font-medium">
-                    <AlertTriangle className="w-4 h-4 text-amber-600" />
-                    Mục cần giảng viên lưu ý
-                  </span>
-                  <strong className="text-amber-800">{needReviewCount} mục (Kiểm thử, Kiến trúc)</strong>
-                </div>
-
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-blue-50/50 border border-blue-200/60">
-                  <span className="flex items-center gap-2 text-blue-900 font-medium">
-                    <BookOpen className="w-4 h-4 text-blue-600" />
-                    Trích dẫn & Khớp mã nguồn
-                  </span>
-                  <strong className="text-blue-800">9/11 nguồn · 88% khớp code</strong>
-                </div>
-              </div>
+        {/* Error Alert */}
+        {loadError && (
+          <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-3 text-xs text-red-800">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{loadError}</span>
             </div>
-
             <button
-              onClick={() => openPdfAtPage(4, 'CRIT-01')}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100/80 text-[#0F5B46] font-bold text-xs border border-emerald-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              type="button"
+              onClick={() => setLoadError(null)}
+              className="p-1 rounded hover:bg-red-100 cursor-pointer"
             >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>Mở Chế Độ Đọc PDF & Chấm Điểm Song Song</span>
+              <X className="w-3.5 h-3.5" />
             </button>
-          </Card>
+          </div>
+        )}
 
-          {/* Cột Phải (8/12): Biểu đồ Cân Đối 5 Mảng Nội Dung Của Nhóm */}
-          <Card padding="md" className="lg:col-span-8 flex flex-col justify-between space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
-              <div>
-                <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-[#0F5B46]" />
-                  <span>Biểu Đồ Chất Lượng 5 Mảng Nội Dung Trong Báo Cáo Của Nhóm</span>
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Phân tích trực quan mức độ hoàn thiện từng phần trong 36 trang báo cáo (Bấm vào từng mảng để mở ngay trang PDF tương ứng).
-                </p>
-              </div>
-
-              {/* Nút chuyển đổi kiểu biểu đồ */}
-              <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-lg text-xs shrink-0">
-                <button
-                  onClick={() => setChartMode('radar')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                    chartMode === 'radar'
-                      ? 'bg-white text-[#0F5B46] shadow-2xs'
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  Biểu đồ Ngũ giác
-                </button>
-                <button
-                  onClick={() => setChartMode('bars')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer ${
-                    chartMode === 'bars'
-                      ? 'bg-white text-[#0F5B46] shadow-2xs'
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  Biểu đồ Thanh & Trọng số
-                </button>
-              </div>
+        {/* Loading State */}
+        {loading ? (
+          <div className="space-y-4 animate-pulse">
+            <div className="h-28 rounded-2xl bg-slate-200/70" />
+            <div className="h-96 rounded-2xl bg-slate-200/60" />
+          </div>
+        ) : !p1Result || criteriaList.length === 0 ? (
+          /* Empty State when submission has not been scored by Pipeline 1 yet */
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#EBF8F2] text-[#0F5B46] flex items-center justify-center mx-auto">
+              <Sparkles className="w-6 h-6" />
             </div>
-
-            {chartMode === 'radar' ? (
-              <GroupInternalRadarChart
-                pillars={MOCK_SUBMISSION_REPORT.pillars}
-                onSelectPillarPage={(page) => openPdfAtPage(page)}
-              />
-            ) : (
-              <div className="space-y-3.5 py-1">
-                {MOCK_SUBMISSION_REPORT.pillars.map((p) => {
-                  const firstPage = parseInt(p.pages.replace(/\D/g, ''), 10) || 4;
-                  const weightedPoint = ((p.score * p.weight) / 100).toFixed(2);
-                  const maxWeightedPoint = ((10 * p.weight) / 100).toFixed(1);
-                  const isLow = p.score < 7.0;
-
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => openPdfAtPage(firstPage)}
-                      className="p-3 rounded-xl border border-gray-200 hover:border-[#0F5B46] bg-gray-50/50 hover:bg-emerald-50/20 transition-all cursor-pointer space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-gray-900">{p.name}</span>
-                          <span className="text-[11px] text-gray-500 bg-white px-2 py-0.5 rounded border border-gray-200">
-                            {p.chapters} ({p.pages})
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#0F5B46]">
-                            Trọng số: {p.weight}%
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-[11px] text-gray-500">
-                            Đóng góp:{' '}
-                            <strong className="text-gray-800">
-                              {weightedPoint} / {maxWeightedPoint}đ
-                            </strong>
-                          </span>
-                          <span
-                            className={`text-sm font-extrabold ${
-                              isLow ? 'text-amber-700' : 'text-[#0F5B46]'
-                            }`}
-                          >
-                            {p.score.toFixed(1)} / 10
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="w-full h-2.5 bg-gray-200 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isLow ? 'bg-amber-500' : 'bg-[#0F5B46]'
-                          }`}
-                          style={{ width: `${(p.score / 10) * 100}%` }}
-                        />
-                      </div>
-
-                      <p className="text-[11px] text-gray-600">{p.summary}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
-        </div>
-
-        {/* ================================================================ */}
-        {/* 3. TÓM TẮT NHANH & GỢI Ý CÂU HỎI VẤN ĐÁP CHO GIẢNG VIÊN          */}
-        {/* ================================================================ */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Cột Trái (5/12): Điểm Mạnh & Điểm Cần Khắc Phục (Kèm nút nhảy PDF) */}
-          <Card padding="md" className="lg:col-span-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-[#0F5B46] flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">
-                    Đánh Giá Tóm Tắt Dành Cho Giảng Viên
-                  </h3>
-                  <p className="text-[11px] text-gray-500">
-                    Bấm vào số trang để nhảy trực tiếp tới vị trí trong PDF
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-xs text-gray-700 leading-relaxed bg-gray-50 p-3 rounded-xl border border-gray-200/80">
-              {MOCK_SUBMISSION_REPORT.executiveOverview}
-            </p>
-
-            {/* Điểm làm tốt */}
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                <Check className="w-4 h-4 text-emerald-600" />
-                <span>Điểm sáng nổi bật của bài nộp:</span>
-              </div>
-              <div className="space-y-2">
-                {MOCK_SUBMISSION_REPORT.keyStrengths.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/80 text-xs text-gray-800 flex items-start justify-between gap-2"
-                  >
-                    <span className="leading-relaxed">{item.text}</span>
-                    <button
-                      onClick={() => openPdfAtPage(item.page)}
-                      className="shrink-0 px-2 py-1 rounded-lg bg-white hover:bg-[#0F5B46] text-[#0F5B46] hover:text-white border border-emerald-300 text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <MapPin className="w-3 h-3" />
-                      Tr.{item.page}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Điểm hạn chế */}
-            <div className="space-y-2 pt-1">
-              <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <span>Điểm nghẽn / Cần bổ sung:</span>
-              </div>
-              <div className="space-y-2">
-                {MOCK_SUBMISSION_REPORT.keyWeaknesses.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/80 text-xs text-gray-800 flex items-start justify-between gap-2"
-                  >
-                    <span className="leading-relaxed">{item.text}</span>
-                    <button
-                      onClick={() => openPdfAtPage(item.page)}
-                      className="shrink-0 px-2 py-1 rounded-lg bg-white hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-300 text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <MapPin className="w-3 h-3" />
-                      Tr.{item.page}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </Card>
-
-          {/* Cột Phải (7/12): Gợi Ý 3 Câu Hỏi Vấn Đáp Bảo Vệ (Tính năng tạo hứng thú cho GV) */}
-          <Card padding="md" className="lg:col-span-7 flex flex-col justify-between space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
-                  <HelpCircle className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">
-                    Gợi Ý Câu Hỏi Phản Biện & Vấn Đáp Bảo Vệ
-                  </h3>
-                  <p className="text-[11px] text-gray-500">
-                    Hệ thống tự động trích 3 câu hỏi xoáy vào các điểm cần kiểm chứng trong báo cáo của nhóm
-                  </p>
-                </div>
-              </div>
-              <Badge variant="warning" size="sm">
-                Hỗ trợ chấm vấn đáp
-              </Badge>
-            </div>
-
-            <div className="space-y-3">
-              {MOCK_SUBMISSION_REPORT.suggestedQuestions.map((q, index) => (
-                <div
-                  key={q.id}
-                  className="p-3.5 rounded-xl border border-gray-200 bg-white hover:border-[#0F5B46]/60 transition-all space-y-2 shadow-2xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-[#0F5B46] text-white text-[11px] font-bold">
-                        Câu hỏi #{index + 1}
-                      </span>
-                      <span className="text-xs font-bold text-gray-900">{q.topic}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openPdfAtPage(q.page, q.relatedCriterionCode)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-[#0F5B46] text-[#0F5B46] hover:text-white text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        <MapPin className="w-3 h-3" />
-                        <span>Xem Trang {q.page} PDF</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleCopyQuestion(q.id, q.question)}
-                        className="px-2 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>{copiedQuestionId === q.id ? 'Đã chép' : 'Chép'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-gray-800 font-medium leading-relaxed">
-                    “{q.question}”
-                  </p>
-
-                  <div className="text-[11px] text-gray-500 bg-gray-50 px-3 py-1.5 rounded-lg border border-gray-100">
-                    <strong className="text-gray-700">Ý kỳ vọng SV trả lời:</strong> {q.expectedPoint}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Liên kết nhanh sang 3 trang thẩm định chuyên sâu khác */}
-            <div className="pt-2 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <Link
-                href={`/evaluations/${evaluationId}/citations`}
-                className="p-2.5 rounded-xl border border-gray-200 hover:border-[#0F5B46] bg-gray-50/70 hover:bg-emerald-50/30 flex items-center justify-between transition-all"
-              >
-                <div>
-                  <div className="font-bold text-gray-900">Kiểm định Trích dẫn</div>
-                  <div className="text-[11px] text-gray-500">11 nguồn tại Trang 36</div>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-[#0F5B46]" />
-              </Link>
-
-              <Link
-                href={`/evaluations/${evaluationId}/code-audit`}
-                className="p-2.5 rounded-xl border border-gray-200 hover:border-[#0F5B46] bg-gray-50/70 hover:bg-emerald-50/30 flex items-center justify-between transition-all"
-              >
-                <div>
-                  <div className="font-bold text-gray-900">Đối soát Code – Báo cáo</div>
-                  <div className="text-[11px] text-gray-500">Khớp 88% kiến trúc</div>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-[#0F5B46]" />
-              </Link>
-
-              <Link
-                href={`/evaluations/${evaluationId}/ai-signals`}
-                className="p-2.5 rounded-xl border border-gray-200 hover:border-[#0F5B46] bg-gray-50/70 hover:bg-emerald-50/30 flex items-center justify-between transition-all"
-              >
-                <div>
-                  <div className="font-bold text-gray-900">Tín hiệu AI & Minh bạch</div>
-                  <div className="text-[11px] text-gray-500">Có khai báo AI (Trang 34)</div>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-[#0F5B46]" />
-              </Link>
-            </div>
-          </Card>
-        </div>
-
-        {/* ================================================================ */}
-        {/* 4. DANH SÁCH 10 TIÊU CHÍ CHẤM ĐIỂM NGẮN GỌN & BẰNG CHỨNG PDF      */}
-        {/* ================================================================ */}
-        <Card padding="md" className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-gray-900">
-                Bảng Chấm Điểm 10 Tiêu Chí Rubric & Bằng Chứng Trong Báo Cáo
+            <div className="space-y-1 max-w-md mx-auto">
+              <h2 className="text-base font-bold text-slate-900">
+                Chưa có kết quả chấm điểm Pipeline 1
               </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Giảng viên có thể chỉnh điểm trực tiếp hoặc nhấn vào{' '}
-                <strong className="text-[#0F5B46]">📍 Trang X</strong> để mở chế độ đọc báo cáo PDF song song và nhảy tới đúng bằng chứng.
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Bài nộp này chưa chạy đánh giá Rubric G-EVAL hoặc chưa hoàn tất Layer 1. Bạn có thể kích hoạt chấm điểm ngay bên dưới.
               </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                onClick={() => setCriterionFilter('all')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                  criterionFilter === 'all'
-                    ? 'bg-[#0F5B46] text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
+            <div className="flex items-center justify-center gap-3">
+              <Button
+                variant="primary"
+                size="md"
+                disabled={runningP1}
+                onClick={() => handleRunPipeline1(false)}
+                icon={
+                  runningP1 ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )
+                }
               >
-                Tất cả ({criteriaList.length})
-              </button>
-              <button
-                onClick={() => setCriterionFilter('review')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                  criterionFilter === 'review'
-                    ? 'bg-amber-600 text-white'
-                    : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-                }`}
+                {runningP1 ? 'Đang chấm điểm G-EVAL...' : 'Chạy đánh giá Pipeline 1'}
+              </Button>
+              <Button
+                variant="outline"
+                size="md"
+                onClick={loadEvaluationData}
+                icon={<RefreshCw className="w-4 h-4" />}
               >
-                Cần xem xét ({needReviewCount})
-              </button>
-              <button
-                onClick={() => setCriterionFilter('good')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
-                  criterionFilter === 'good'
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                }`}
-              >
-                Đạt tốt ({criteriaList.length - needReviewCount})
-              </button>
+                Tải lại
+              </Button>
             </div>
           </div>
+        ) : (
+          <>
+            {/* 2. Hero Score Card (Refined Emerald Gradient + Glass KPIs) */}
+            <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F5B46] via-[#0D4E3C] to-[#083528] text-white p-5 sm:p-6 shadow-md">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-24 -right-16 w-72 h-72 rounded-full bg-emerald-400/15 blur-3xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-24 left-1/3 w-64 h-64 rounded-full bg-teal-300/10 blur-3xl"
+              />
 
-          <div className="space-y-3">
-            {filteredCriteria.map((c) => {
-              const isLowOrReview = c.proposedScore < 7.5;
-              return (
-                <div
-                  key={c.id}
-                  className={`p-4 rounded-xl border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
-                    isLowOrReview
-                      ? 'bg-amber-50/25 border-amber-200/90 hover:border-amber-400'
-                      : 'bg-white border-gray-200 hover:border-[#0F5B46]/60'
-                  }`}
-                >
-                  {/* Thông tin tiêu chí & Tóm tắt 1 câu */}
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#0F5B46] text-white">
-                        {c.code}
+              <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                {/* Left: Score Ring + Rank + Status */}
+                <div className="flex items-center gap-5 min-w-0">
+                  <div className="relative w-[88px] h-[88px] flex items-center justify-center shrink-0">
+                    <svg className="w-[88px] h-[88px] -rotate-90" viewBox="0 0 88 88">
+                      <circle
+                        cx="44"
+                        cy="44"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.16)"
+                        strokeWidth="7"
+                      />
+                      <circle
+                        cx="44"
+                        cy="44"
+                        r={ringRadius}
+                        fill="none"
+                        stroke={calculatedTotalScore >= 7.0 ? '#6EE7B7' : '#FCD34D'}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                        className="transition-all duration-300"
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-2xl font-extrabold tracking-tight leading-none text-white">
+                        {calculatedTotalScore.toFixed(2)}
                       </span>
-                      <h3 className="text-sm font-bold text-gray-900">{c.title}</h3>
-                      <span className="text-xs font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
-                        Trọng số {c.weight}%
+                      <span className="text-[11px] font-medium text-emerald-200/80 mt-0.5">
+                        / 10
                       </span>
-                      {isLowOrReview ? (
-                        <Badge variant="warning" size="sm">
-                          Cần xem thêm
-                        </Badge>
-                      ) : (
-                        <Badge variant="success" size="sm">
-                          Tốt
-                        </Badge>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-gray-600 leading-relaxed">{c.shortSummary}</p>
-
-                    {/* Các nút Bằng chứng nhảy thẳng tới trang PDF */}
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="text-[11px] font-semibold text-gray-400">
-                        Bằng chứng trên PDF:
-                      </span>
-                      {c.evidences.map((ev) => (
-                        <button
-                          key={ev.id}
-                          onClick={() => openPdfAtEvidence(c, ev)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50/80 hover:bg-[#0F5B46] text-[#0F5B46] hover:text-white border border-emerald-200 transition-colors cursor-pointer"
-                        >
-                          <MapPin className="w-3 h-3" />
-                          <span>Trang {ev.page}</span>
-                          <span className="opacity-75 font-normal hidden sm:inline">
-                            · {ev.label.split('·')[1]?.trim() || ev.section}
-                          </span>
-                        </button>
-                      ))}
                     </div>
                   </div>
 
-                  {/* Cụm chỉnh điểm nhanh & Nút Mở trên PDF */}
-                  <div className="flex items-center justify-between lg:justify-end gap-4 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-gray-100">
-                    {/* Thanh điểm + nút +/- */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleUpdateCriterionScore(c.id, c.proposedScore - 0.5)}
-                        className="w-7 h-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center cursor-pointer"
-                        title="Giảm 0.5 điểm"
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-xl font-bold tracking-tight text-white">
+                        {getRankLabel(calculatedTotalScore)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          isApproved
+                            ? 'bg-emerald-400/20 text-emerald-100 border-emerald-300/40'
+                            : p1Result.requires_human_review
+                              ? 'bg-amber-400/20 text-amber-100 border-amber-300/40'
+                              : 'bg-white/15 text-white border-white/25'
+                        }`}
                       >
-                        -
-                      </button>
-                      <div className="w-16 text-center">
                         <span
-                          className={`text-base font-extrabold ${
-                            isLowOrReview ? 'text-amber-700' : 'text-[#0F5B46]'
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isApproved
+                              ? 'bg-emerald-300'
+                              : p1Result.requires_human_review
+                                ? 'bg-amber-300'
+                                : 'bg-white'
                           }`}
-                        >
-                          {c.proposedScore.toFixed(1)}
-                        </span>
-                        <span className="text-[11px] text-gray-400">/10</span>
-                      </div>
-                      <button
-                        onClick={() => handleUpdateCriterionScore(c.id, c.proposedScore + 0.5)}
-                        className="w-7 h-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center cursor-pointer"
-                        title="Tăng 0.5 điểm"
-                      >
-                        +
-                      </button>
+                        />
+                        {isApproved
+                          ? 'Đã phê duyệt'
+                          : p1Result.requires_human_review
+                            ? 'Cần GV xem xét'
+                            : 'Đề xuất G-EVAL'}
+                      </span>
                     </div>
+                    <p className="text-xs text-emerald-100/80">
+                      Đánh giá {p1Result.scoring_method.toUpperCase()} · {criteriaList.length} tiêu
+                      chí
+                      {p1Result.model_version ? ` · ${p1Result.model_version}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right: 3 Clean Metric Tiles + Primary PDF Action */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 shrink-0">
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('grading');
+                        setCriterionFilter((prev) => (prev === 'good' ? 'all' : 'good'));
+                      }}
+                      className="rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3.5 py-2.5 text-center transition-colors cursor-pointer"
+                    >
+                      <div className="text-base font-bold text-white leading-tight">
+                        {criteriaList.length - needReviewCount}/{criteriaList.length}
+                      </div>
+                      <div className="text-[11px] text-emerald-100/80 mt-0.5 whitespace-nowrap">
+                        Đạt ổn định
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('grading');
+                        setCriterionFilter((prev) => (prev === 'review' ? 'all' : 'review'));
+                      }}
+                      className={`rounded-xl border px-3.5 py-2.5 text-center transition-colors cursor-pointer ${
+                        needReviewCount > 0
+                          ? 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-300/30'
+                          : 'bg-white/10 hover:bg-white/15 border-white/15'
+                      }`}
+                    >
+                      <div
+                        className={`text-base font-bold leading-tight ${
+                          needReviewCount > 0 ? 'text-amber-200' : 'text-white'
+                        }`}
+                      >
+                        {needReviewCount} mục
+                      </div>
+                      <div className="text-[11px] text-emerald-100/85 mt-0.5 whitespace-nowrap">
+                        Cần lưu ý
+                      </div>
+                    </button>
+
+                    <div className="rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5 text-center">
+                      <div className="text-base font-bold text-white leading-tight">
+                        {p1Result.mean_variance.toFixed(2)}
+                      </div>
+                      <div className="text-[11px] text-emerald-100/80 mt-0.5 whitespace-nowrap">
+                        Phương sai
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openPdfAtEvidence(criteriaList[0], criteriaList[0].evidences[0])}
+                    className="px-4 py-3 rounded-xl bg-white hover:bg-emerald-50 text-[#0F5B46] font-semibold text-xs sm:text-sm shadow-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <span>Đối chiếu PDF song song</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Clean Dedicated Segmented Tab Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex p-1 rounded-xl bg-slate-200/70 border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('grading')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    activeTab === 'grading'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ListChecks className="w-3.5 h-3.5 text-[#0F5B46]" />
+                  Chấm điểm ({criteriaList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('defense')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    activeTab === 'defense'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <HelpCircle className="w-3.5 h-3.5 text-[#0F5B46]" />
+                  Phản biện ({p1Result.defense_questions?.length || 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('summary')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    activeTab === 'summary'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#0F5B46]" />
+                  Tổng quan AI
+                </button>
+              </div>
+            </div>
+
+            {/* 3. Main Focused Workspace */}
+            {activeTab === 'grading' ? (
+              <section className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+                {/* Minimal Filter Bar */}
+                <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setCriterionFilter('all')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        criterionFilter === 'all'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Tất cả ({criteriaList.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCriterionFilter('review')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        criterionFilter === 'review'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-amber-700 hover:bg-amber-50'
+                      }`}
+                    >
+                      Cần xem xét ({needReviewCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCriterionFilter('good')}
+                      className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        criterionFilter === 'good'
+                          ? 'bg-[#0F5B46] text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Đạt tốt ({criteriaList.length - needReviewCount})
+                    </button>
+                  </div>
+
+                  <span className="text-[11px] text-slate-400">
+                    Bấm <b>Chi tiết</b> ở từng tiêu chí để xem nhận xét &amp; bằng chứng PDF
+                  </span>
+                </div>
+
+                {/* Ultra-clean Compact Criteria Rows (Title + Score + Chi tiết button only) */}
+                <div className="divide-y divide-slate-100">
+                  {filteredCriteria.map((c) => {
+                    const needsAttention = c.uncertaintyFlag || c.score < 7.0;
+                    const isExpanded = expandedCriterionId === c.id;
+
+                    return (
+                      <div
+                        key={c.id}
+                        className={`px-5 py-3.5 transition-colors ${
+                          isExpanded
+                            ? 'bg-slate-50/70'
+                            : needsAttention
+                              ? 'bg-amber-50/15 hover:bg-amber-50/35'
+                              : 'hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          {/* Left: Only Code + Criterion Title + Weight + optional quiet warning */}
+                          <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+                            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 shrink-0">
+                              {c.code}
+                            </span>
+                            <h2 className="text-sm font-semibold text-slate-900 truncate">
+                              {c.title}
+                            </h2>
+                            <span className="text-[11px] text-slate-400 font-medium shrink-0">
+                              {c.weightPercent}%
+                            </span>
+                            {c.uncertaintyFlag && (
+                              <span
+                                title={`3 lượt G-EVAL: ${c.runScores.join(' · ')} (phương sai ${c.variance.toFixed(2)})`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100/80 text-amber-800 text-[10px] font-semibold shrink-0"
+                              >
+                                <Activity className="w-3 h-3" />
+                                Dao động
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Right: Quick Score Stepper + Chi tiết toggle button */}
+                          <div className="flex items-center justify-end gap-2.5 shrink-0">
+                            <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCriterionScore(c.id, c.score - 0.5)
+                                }
+                                className="p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                                title="Giảm 0.5 điểm"
+                                aria-label={`Giảm điểm ${c.title}`}
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <div className="w-14 text-center">
+                                <span
+                                  className={`text-sm font-extrabold ${
+                                    needsAttention ? 'text-amber-700' : 'text-[#0F5B46]'
+                                  }`}
+                                >
+                                  {c.score.toFixed(1)}
+                                </span>
+                                <span className="text-[10px] text-slate-400">/10</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateCriterionScore(c.id, c.score + 0.5)
+                                }
+                                className="p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                                title="Tăng 0.5 điểm"
+                                aria-label={`Tăng điểm ${c.title}`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedCriterionId((prev) => (prev === c.id ? null : c.id))
+                              }
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-[#0F5B46] text-white border-[#0F5B46]'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-[#0F5B46] hover:text-[#0F5B46]'
+                              }`}
+                            >
+                              <span>{isExpanded ? 'Thu gọn' : 'Chi tiết'}</span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Progressive Disclosure: Revealed ONLY when instructor clicks "Chi tiết" */}
+                        {isExpanded && (
+                          <div className="mt-3.5 pt-3.5 border-t border-slate-200/70 space-y-3.5 text-xs animate-in fade-in duration-150">
+                            {/* Rationale */}
+                            <p className="text-slate-700 leading-relaxed bg-white p-3.5 rounded-xl border border-slate-200/80">
+                              {c.rationale}
+                            </p>
+
+                            {/* 3 G-EVAL runs + Clickable PDF Evidences */}
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                              {c.evidences.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1 mr-1">
+                                    <Highlighter className="w-3.5 h-3.5 text-emerald-600" />
+                                    Bằng chứng PDF:
+                                  </span>
+                                  {c.evidences.map((ev) => {
+                                    const chipTone =
+                                      ev.type === 'issue'
+                                        ? 'bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border-rose-200'
+                                        : ev.type === 'warning'
+                                          ? 'bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border-amber-200'
+                                          : 'bg-[#EBF8F2] hover:bg-[#0F5B46] text-[#0F5B46] hover:text-white border-emerald-200/80';
+                                    return (
+                                      <button
+                                        key={ev.id}
+                                        type="button"
+                                        onClick={() => openPdfAtEvidence(c, ev)}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${chipTone}`}
+                                      >
+                                        <MapPin className="w-3 h-3 shrink-0" />
+                                        <span>Trang {ev.page}</span>
+                                        <span className="font-normal opacity-80 hidden sm:inline max-w-[180px] truncate">
+                                          · {ev.label}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {c.runScores.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                                  <span className="font-medium text-slate-600">G-EVAL:</span>
+                                  {c.runScores.map((rs, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-mono font-semibold"
+                                    >
+                                      L{idx + 1}: {rs.toFixed(1)}
+                                    </span>
+                                  ))}
+                                  <span>· σ²={c.variance.toFixed(2)}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {c.strengths.length > 0 && (
+                                <div className="rounded-xl bg-emerald-50/50 border border-emerald-200/70 p-3 space-y-1">
+                                  <div className="font-semibold text-emerald-900 flex items-center gap-1.5">
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    Điểm đạt
+                                  </div>
+                                  <ul className="space-y-1 text-slate-700 list-disc list-inside leading-relaxed">
+                                    {c.strengths.map((s, i) => (
+                                      <li key={i}>{s}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                              {c.weaknesses.length > 0 && (
+                                <div className="rounded-xl bg-amber-50/50 border border-amber-200/70 p-3 space-y-1">
+                                  <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                                    Cần lưu ý
+                                  </div>
+                                  <ul className="space-y-1 text-slate-700 list-disc list-inside leading-relaxed">
+                                    {c.weaknesses.map((w, i) => (
+                                      <li key={i}>{w}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+
+                            {c.suggestions.length > 0 && (
+                              <div className="rounded-xl bg-sky-50/50 border border-sky-200/70 p-3 space-y-1">
+                                <div className="font-semibold text-sky-900 flex items-center gap-1.5">
+                                  <Lightbulb className="w-3.5 h-3.5 text-sky-600" />
+                                  Gợi ý cải thiện
+                                </div>
+                                <ul className="space-y-1 text-slate-700 list-disc list-inside leading-relaxed">
+                                  {c.suggestions.map((sg, i) => (
+                                    <li key={i}>{sg}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : activeTab === 'defense' ? (
+              /* Defense Questions Tab: AI-generated + On-demand + Manual instructor questions */
+              <section className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <HelpCircle className="w-4 h-4 text-[#0F5B46]" />
+                      Gợi ý câu hỏi phản biện &amp; vấn đáp (
+                      {p1Result.defense_questions?.length || 0})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Sinh nhanh thêm câu hỏi mới theo tiêu chí bất kỳ hoặc tự thêm câu hỏi riêng của giảng viên.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Chọn tiêu chí trọng tâm khi tạo thêm câu hỏi"
+                      value={questionTargetCrit}
+                      onChange={(e) => setQuestionTargetCrit(e.target.value)}
+                      className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-[#0F5B46] cursor-pointer"
+                    >
+                      <option value="">Tất cả tiêu chí</option>
+                      {criteriaList.map((c) => (
+                        <option key={c.id} value={c.code}>
+                          {c.code} · {c.title.slice(0, 28)}
+                        </option>
+                      ))}
+                    </select>
 
                     <Button
+                      variant="primary"
                       size="sm"
-                      variant="outline"
-                      onClick={() => openPdfAtEvidence(c, c.evidences[0])}
-                      icon={<Eye className="w-3.5 h-3.5" />}
+                      disabled={generatingQuestions || runningP1}
+                      onClick={handleGenerateMoreQuestions}
+                      icon={
+                        generatingQuestions ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )
+                      }
                     >
-                      Đối chiếu PDF
+                      {generatingQuestions ? 'Đang sinh câu hỏi...' : '+ Gợi ý thêm 3 câu'}
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={generatingQuestions}
+                      onClick={() => setIsAddQuestionModalOpen(true)}
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                    >
+                      Tự thêm
                     </Button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </Card>
+
+                {!p1Result.defense_questions || p1Result.defense_questions.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">
+                    Chưa có câu hỏi phản biện. Hãy bấm &quot;+ Gợi ý thêm 3 câu&quot; để AI tạo ngay.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {p1Result.defense_questions.map((q, idx) => {
+                      const matchedCrit = criteriaList.find(
+                        (c) =>
+                          q.related_criterion_code &&
+                          c.code.toUpperCase() === q.related_criterion_code.toUpperCase()
+                      );
+                      const targetPage = q.page_no || matchedCrit?.evidences[0]?.page || null;
+
+                      return (
+                        <div
+                          key={`${q.related_criterion_code || 'q'}-${idx}`}
+                          className="group p-4 rounded-xl border border-slate-200/80 hover:border-[#0F5B46]/50 transition-colors space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-md bg-[#0F5B46] text-white text-[11px] font-bold">
+                                #{idx + 1}
+                              </span>
+                              {q.related_criterion_code && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-[11px] font-bold">
+                                  {q.related_criterion_code}
+                                </span>
+                              )}
+                              <span className="text-xs font-bold text-slate-900">{q.topic}</span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              {targetPage && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (matchedCrit) {
+                                      const matchedEv =
+                                        matchedCrit.evidences.find((e) => e.page === targetPage) ||
+                                        matchedCrit.evidences[0];
+                                      openPdfAtEvidence(matchedCrit, matchedEv);
+                                    } else {
+                                      setHighlightEnabled(true);
+                                      setIsPdfOverlayOpen(true);
+                                      triggerPdfJump(targetPage);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-[#EBF8F2] hover:bg-[#0F5B46] text-[#0F5B46] hover:text-white text-[11px] font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <MapPin className="w-3 h-3" />
+                                  Tr.{targetPage}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleCopyQuestion(idx, q.question)}
+                                className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-medium transition-colors inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                {copiedQuestionIdx === idx ? 'Đã chép' : 'Chép'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteQuestion(idx)}
+                                title="Xóa câu hỏi này"
+                                aria-label={`Xóa câu hỏi ${idx + 1}`}
+                                className="p-1 rounded-lg text-slate-300 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <p className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
+                            “{q.question}”
+                          </p>
+
+                          {q.expected_points && (
+                            <p className="text-[11px] text-slate-500 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 leading-relaxed">
+                              <strong className="text-slate-700">Ý kỳ vọng SV làm rõ: </strong>
+                              {q.expected_points}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : (
+              /* Secondary Tab: Structured AI Overview + Key Strengths/Weaknesses + 10-Criteria Bar */
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Executive Summary + Key Highlights */}
+                <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#0F5B46]" />
+                      Nhận xét tổng quan từ Pipeline 1
+                    </h2>
+                    {p1Result.duration_seconds != null && (
+                      <span className="text-[11px] text-slate-400">
+                        {p1Result.model_version} · {Math.round(p1Result.duration_seconds)}s
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                    {p1Result.executive_summary}
+                  </p>
+
+                  {((p1Result.key_strengths && p1Result.key_strengths.length > 0) ||
+                    (p1Result.key_weaknesses && p1Result.key_weaknesses.length > 0)) && (
+                    <div className="grid grid-cols-1 gap-3 pt-2 border-t border-slate-100 text-xs">
+                      {p1Result.key_strengths && p1Result.key_strengths.length > 0 && (
+                        <div className="rounded-xl bg-emerald-50/50 border border-emerald-200/70 p-3 space-y-1">
+                          <div className="font-semibold text-emerald-900 flex items-center gap-1.5">
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            Điểm sáng nổi bật
+                          </div>
+                          <ul className="space-y-1 text-slate-700 list-disc list-inside leading-relaxed">
+                            {p1Result.key_strengths.map((s, i) => (
+                              <li key={i}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {p1Result.key_weaknesses && p1Result.key_weaknesses.length > 0 && (
+                        <div className="rounded-xl bg-amber-50/50 border border-amber-200/70 p-3 space-y-1">
+                          <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                            Điểm cần lưu ý nhất
+                          </div>
+                          <ul className="space-y-1 text-slate-700 list-disc list-inside leading-relaxed">
+                            {p1Result.key_weaknesses.map((w, i) => (
+                              <li key={i}>{w}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Compact 10-Criteria Score Chart */}
+                <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-3.5">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Phân bổ điểm theo từng tiêu chí Rubric
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Bấm vào tiêu chí bất kỳ để mở PDF và xem bằng chứng tương ứng.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {criteriaList.map((c) => {
+                      const isLow = c.score < 7.0 || c.uncertaintyFlag;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => openPdfAtEvidence(c, c.evidences[0])}
+                          className="w-full text-left p-2 rounded-xl hover:bg-slate-50 transition-colors space-y-1 cursor-pointer group"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-slate-800 group-hover:text-[#0F5B46] truncate">
+                              <span className="font-mono font-bold text-slate-500 mr-1.5">
+                                {c.code}
+                              </span>
+                              {c.title}
+                            </span>
+                            <span
+                              className={`font-bold shrink-0 ${
+                                isLow ? 'text-amber-700' : 'text-[#0F5B46]'
+                              }`}
+                            >
+                              {c.score.toFixed(1)}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                isLow ? 'bg-amber-500' : 'bg-[#0F5B46]'
+                              }`}
+                              style={{ width: `${(c.score / 10) * 100}%` }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* ==================================================================== */}
-      {/* PHẦN 2: LỚP PHỦ TOÀN MÀN HÌNH XEM BÁO CÁO PDF & ĐỐI CHIẾU BẰNG CHỨNG */}
-      {/* Chia 2 nửa màn hình có thanh kéo chuột tùy chỉnh Trái / Phải         */}
+      {/* FULL-SCREEN SPLIT VIEW: CONTINUOUS PDF WITH LIVE HIGHLIGHT + GRADING */}
       {/* ==================================================================== */}
       {isPdfOverlayOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/95 flex flex-col w-screen h-screen overflow-hidden animate-in fade-in duration-150">
-          {/* Thanh Top Header của chế độ Full-screen Split View */}
-          <div className="h-14 px-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0 text-white">
+        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col w-screen h-screen overflow-hidden animate-in fade-in duration-150">
+          {/* Minimalist Top Bar */}
+          <div className="h-12 px-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0 text-white">
             <div className="flex items-center gap-3 min-w-0">
               <button
+                type="button"
                 onClick={() => setIsPdfOverlayOpen(false)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-gray-200 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>Thu nhỏ về Tổng quan</span>
+                <span>Quay lại</span>
               </button>
-
-              <div className="h-4 w-px bg-slate-700 hidden sm:block" />
-
-              <div className="truncate">
-                <span className="text-xs font-bold text-white truncate block">
-                  {MOCK_SUBMISSION_REPORT.projectName}
-                </span>
-                <span className="text-[11px] text-emerald-400">
-                  File báo cáo: {MOCK_SUBMISSION_REPORT.pdfFileName} · Trang {currentPdfPage}/
-                  {MOCK_SUBMISSION_REPORT.pdfTotalPages}
-                </span>
-              </div>
+              <span className="text-xs font-semibold text-slate-200 truncate hidden sm:block">
+                {meta.projectTitle}
+              </span>
             </div>
 
-            {/* Cụm nút chọn nhanh tỷ lệ chia màn hình */}
-            <div className="hidden md:flex items-center gap-1.5 bg-slate-800 p-1 rounded-lg text-[11px]">
-              <span className="text-slate-400 px-2">Tỷ lệ khung (hoặc kéo vạch giữa):</span>
-              <button
-                onClick={() => setLeftPanePercent(65)}
-                className={`px-2.5 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                  leftPanePercent >= 62
-                    ? 'bg-[#0F5B46] text-white'
-                    : 'text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                Rộng PDF (65:35)
-              </button>
-              <button
-                onClick={() => setLeftPanePercent(50)}
-                className={`px-2.5 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                  leftPanePercent > 44 && leftPanePercent < 62
-                    ? 'bg-[#0F5B46] text-white'
-                    : 'text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                Cân bằng (50:50)
-              </button>
-              <button
-                onClick={() => setLeftPanePercent(38)}
-                className={`px-2.5 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                  leftPanePercent <= 44
-                    ? 'bg-[#0F5B46] text-white'
-                    : 'text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                Rộng Chấm điểm (38:62)
-              </button>
-            </div>
-
-            {/* Tổng điểm trực tiếp & Nút đóng */}
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="px-3 py-1 rounded-lg bg-emerald-950/90 border border-emerald-700/70 text-xs">
-                <span className="text-emerald-300">Điểm tổng: </span>
-                <strong className="text-white text-sm">{calculatedTotalScore.toFixed(2)}</strong>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="px-2.5 py-1 rounded-lg bg-emerald-950 border border-emerald-700/60 text-xs">
+                <span className="text-emerald-300">Tổng: </span>
+                <strong className="text-white">{calculatedTotalScore.toFixed(2)}</strong>
                 <span className="text-emerald-400">/10</span>
               </div>
 
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setIsApproved(true);
+                  setIsPdfOverlayOpen(false);
+                }}
+                icon={<CheckCircle className="w-3.5 h-3.5" />}
+              >
+                Duyệt điểm
+              </Button>
+
               <button
+                type="button"
                 onClick={() => setIsPdfOverlayOpen(false)}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                title="Đóng chế độ toàn màn hình"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                aria-label="Đóng"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* ================================================================ */}
-          {/* KHUNG CHÍNH CHIA 2 NỬA TRÁI / PHẢI CÓ THANH KÉO CHUỘT            */}
-          {/* ================================================================ */}
+          {/* Resizable Split Panes */}
           <div
             ref={splitContainerRef}
             className="flex-1 flex min-h-0 w-full relative select-none"
           >
-            {/* ============================================================== */}
-            {/* NỬA BÊN TRÁI: TRÌNH XEM BÁO CÁO PDF THẬT & HỘP ĐỐI CHIẾU       */}
-            {/* ============================================================== */}
-            <div
-              style={{ width: `${leftPanePercent}%` }}
-              className="h-full flex flex-col bg-slate-800 min-w-0"
-            >
-              {/* Thanh điều hướng Trang & Chương của PDF */}
-              <div className="px-3 py-2 bg-slate-800 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200">
-                {/* Chuyển trang */}
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setCurrentPdfPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPdfPage <= 1}
-                    className="p-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="px-2.5 py-1 rounded bg-slate-900 font-mono font-bold text-emerald-400">
-                    Trang {currentPdfPage} / {MOCK_SUBMISSION_REPORT.pdfTotalPages}
-                  </span>
-                  <button
-                    onClick={() =>
-                      setCurrentPdfPage((p) =>
-                        Math.min(MOCK_SUBMISSION_REPORT.pdfTotalPages, p + 1)
-                      )
-                    }
-                    disabled={currentPdfPage >= MOCK_SUBMISSION_REPORT.pdfTotalPages}
-                    className="p-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Dropdown nhảy nhanh theo mục lục báo cáo */}
-                <div className="flex items-center gap-2">
-                  <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <select
-                    value={currentPdfPage}
-                    onChange={(e) => setCurrentPdfPage(Number(e.target.value))}
-                    className="bg-slate-900 text-slate-100 border border-slate-700 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-emerald-500"
-                  >
-                    {MOCK_SUBMISSION_REPORT.quickChapters.map((ch) => (
-                      <option key={ch.page} value={ch.page}>
-                        Trang {ch.page}: {ch.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <a
-                  href={MOCK_SUBMISSION_REPORT.pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px] font-medium flex items-center gap-1"
-                >
-                  <Download className="w-3 h-3" />
-                  <span>Tải PDF</span>
-                </a>
-              </div>
-
-              {/* Hộp Spotlight trích đoạn bằng chứng đang chọn tại trang hiện tại */}
-              {activeEvidence && (
-                <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-xs flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-[#0F5B46] text-white font-bold text-[10px]">
-                        ĐANG ĐỐI CHIẾU TẠI TRANG {activeEvidence.page}
-                      </span>
-                      <span className="font-bold text-gray-900">{activeEvidence.label}</span>
-                    </div>
-                    <p className="text-gray-800 italic font-serif leading-relaxed line-clamp-2">
-                      {activeEvidence.quote}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Khung hiển thị trực tiếp File PDF thật (nhảy đúng tới #page=currentPdfPage) */}
-              <div className="flex-1 bg-slate-900 relative overflow-hidden">
-                <iframe
-                  key={`pdf-page-${currentPdfPage}`}
-                  src={`${MOCK_SUBMISSION_REPORT.pdfUrl}#page=${currentPdfPage}&view=FitH`}
-                  title="Báo cáo PDF của sinh viên"
-                  className={`w-full h-full border-0 ${
-                    isDraggingSplit ? 'pointer-events-none' : ''
-                  }`}
-                />
-              </div>
+            {/* Left Pane: Continuous Scrollable PDF Viewer with Live Highlighting */}
+            <div style={{ width: `${leftPanePercent}%` }} className="h-full min-w-0">
+              <PdfEvidenceViewer
+                pdfUrl={MOCK_SUBMISSION_REPORT.pdfUrl}
+                totalPages={meta.pdfTotalPages}
+                currentPage={currentPdfPage}
+                onPageChange={setCurrentPdfPage}
+                jumpRequest={jumpRequest}
+                chapters={MOCK_SUBMISSION_REPORT.quickChapters}
+                activeEvidence={activeEvidence}
+                highlightEnabled={highlightEnabled}
+                onToggleHighlight={() => setHighlightEnabled((v) => !v)}
+              />
             </div>
 
-            {/* ============================================================== */}
-            {/* THANH KÉO CHUỘT CHỈNH KÍCH THƯỚC TRÁI / PHẢI (RESIZER BAR)     */}
-            {/* ============================================================== */}
+            {/* Slim Drag Resizer */}
             <div
               onMouseDown={() => setIsDraggingSplit(true)}
-              title="Nhấn giữ chuột và kéo sang trái hoặc phải để điều chỉnh kích thước"
-              className={`w-3 hover:w-3.5 h-full cursor-col-resize flex flex-col items-center justify-center transition-colors z-20 shrink-0 ${
+              title="Kéo để thay đổi tỷ lệ PDF / Bảng điểm"
+              className={`w-2.5 h-full cursor-col-resize flex items-center justify-center transition-colors z-20 shrink-0 ${
                 isDraggingSplit
                   ? 'bg-[#0F5B46] text-white'
-                  : 'bg-slate-700 hover:bg-[#0F5B46] text-slate-300 hover:text-white'
+                  : 'bg-slate-800 hover:bg-[#0F5B46] text-slate-400 hover:text-white'
               }`}
             >
-              <GripVertical className="w-4 h-4" />
+              <GripVertical className="w-3.5 h-3.5" />
             </div>
 
-            {/* ============================================================== */}
-            {/* NỬA BÊN PHẢI: DANH SÁCH MỤC CHẤM ĐIỂM & BẰNG CHỨNG NGẮN GỌN    */}
-            {/* ============================================================== */}
+            {/* Right Pane: Toggleable Accordion Criteria + Real Evidence Selector */}
             <div
               style={{ width: `${100 - leftPanePercent}%` }}
               className="h-full flex flex-col bg-[#F8FAFC] min-w-0 select-text"
             >
-              {/* Thanh lọc nhanh bên phải */}
-              <div className="p-3.5 bg-white border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">
-                    Mục Chấm Điểm & Bằng Chứng Báo Cáo
-                  </h3>
-                  <p className="text-[11px] text-gray-500">
-                    Nhấn vào bất kỳ thẻ <strong>📍 Trang X</strong> nào để PDF bên trái nhảy tới đúng vị trí
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5 text-xs">
+              {/* Right Header */}
+              <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-xs font-bold text-slate-900">
+                  Tiêu chí &amp; Bằng chứng (Pipeline 1)
+                </span>
+                <div className="flex items-center gap-1 text-[11px]">
                   <button
+                    type="button"
                     onClick={() => setCriterionFilter('all')}
                     className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
                       criterionFilter === 'all'
-                        ? 'bg-[#0F5B46] text-white'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Tất cả (10)
+                    Tất cả ({criteriaList.length})
                   </button>
                   <button
+                    type="button"
                     onClick={() => setCriterionFilter('review')}
                     className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
                       criterionFilter === 'review'
                         ? 'bg-amber-600 text-white'
-                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'text-amber-700 hover:bg-amber-50'
                     }`}
                   >
-                    Cần lưu ý ({needReviewCount})
+                    Lưu ý ({needReviewCount})
                   </button>
                 </div>
               </div>
 
-              {/* Danh sách cuộn các mục chấm điểm & bằng chứng */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+              {/* Accordion Criteria List (Click to expand, click again to collapse) */}
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
                 {filteredCriteria.map((criterion) => {
-                  const isSelectedCrit = activeCriterionId === criterion.id;
-                  const isLowScore = criterion.proposedScore < 7.5;
+                  const isActiveCrit = activeCriterionId === criterion.id;
+                  const needsAttention = criterion.uncertaintyFlag || criterion.score < 7.0;
 
                   return (
                     <div
                       key={criterion.id}
-                      onClick={() => setActiveCriterionId(criterion.id)}
-                      className={`rounded-xl border transition-all p-4 space-y-3 ${
-                        isSelectedCrit
-                          ? 'bg-white border-[#0F5B46] ring-2 ring-[#0F5B46]/15 shadow-sm'
-                          : 'bg-white border-gray-200 hover:border-gray-300'
+                      className={`rounded-xl border transition-all overflow-hidden ${
+                        isActiveCrit
+                          ? 'bg-white border-[#0F5B46] ring-2 ring-[#0F5B46]/12 shadow-xs'
+                          : 'bg-white border-slate-200/90 hover:border-slate-300'
                       }`}
                     >
-                      {/* Dòng 1: Mã tiêu chí, Tên & Chỉnh điểm trực tiếp */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`font-mono text-xs font-bold px-2 py-0.5 rounded ${
-                                isSelectedCrit
-                                  ? 'bg-[#0F5B46] text-white'
-                                  : 'bg-gray-100 text-gray-800'
-                              }`}
-                            >
-                              {criterion.code}
-                            </span>
-                            <h4 className="text-sm font-bold text-gray-900">
-                              {criterion.title}
-                            </h4>
-                            <span className="text-[11px] text-gray-400 font-medium">
-                              ({criterion.weight}%)
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-600 leading-relaxed">
-                            {criterion.shortSummary}
-                          </p>
+                      {/* Criterion Compact Header Row */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          if (isActiveCrit) {
+                            setActiveCriterionId(null);
+                            return;
+                          }
+                          setActiveCriterionId(criterion.id);
+                          const firstEv = criterion.evidences[0];
+                          if (firstEv) {
+                            setActiveEvidence(firstEv);
+                            setHighlightEnabled(true);
+                            triggerPdfJump(firstEv.page, firstEv.id);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setActiveCriterionId(isActiveCrit ? null : criterion.id);
+                          }
+                        }}
+                        className="px-3.5 py-3 flex items-center justify-between gap-2.5 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isActiveCrit ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-[#0F5B46] shrink-0" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          <span
+                            className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                              isActiveCrit
+                                ? 'bg-[#0F5B46] text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {criterion.code}
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            {criterion.title}
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {criterion.weightPercent}%
+                          </span>
                         </div>
 
-                        {/* Ô chỉnh điểm trực tiếp ngay trong Split View */}
+                        {/* Compact Score Stepper */}
                         <div
-                          className="flex items-center gap-1.5 bg-gray-50 px-2 py-1 rounded-lg border border-gray-200 shrink-0"
+                          className="flex items-center gap-1 shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
+                            type="button"
                             onClick={() =>
-                              handleUpdateCriterionScore(
-                                criterion.id,
-                                criterion.proposedScore - 0.5
-                              )
+                              handleUpdateCriterionScore(criterion.id, criterion.score - 0.5)
                             }
-                            className="w-6 h-6 rounded bg-white border border-gray-200 hover:bg-gray-100 font-bold text-xs cursor-pointer"
+                            className="w-6 h-6 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                            aria-label="Giảm 0.5"
                           >
-                            -
+                            <Minus className="w-3 h-3" />
                           </button>
                           <span
-                            className={`w-10 text-center text-sm font-extrabold ${
-                              isLowScore ? 'text-amber-700' : 'text-[#0F5B46]'
+                            className={`w-9 text-center text-xs font-extrabold ${
+                              needsAttention ? 'text-amber-700' : 'text-[#0F5B46]'
                             }`}
                           >
-                            {criterion.proposedScore.toFixed(1)}
+                            {criterion.score.toFixed(1)}
                           </span>
                           <button
+                            type="button"
                             onClick={() =>
-                              handleUpdateCriterionScore(
-                                criterion.id,
-                                criterion.proposedScore + 0.5
-                              )
+                              handleUpdateCriterionScore(criterion.id, criterion.score + 0.5)
                             }
-                            className="w-6 h-6 rounded bg-white border border-gray-200 hover:bg-gray-100 font-bold text-xs cursor-pointer"
+                            className="w-6 h-6 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+                            aria-label="Tăng 0.5"
                           >
-                            +
+                            <Plus className="w-3 h-3" />
                           </button>
                         </div>
                       </div>
 
-                      {/* Dòng 2: Điểm mạnh & Điểm yếu ngắn gọn */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                        <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/70 space-y-1">
-                          <div className="font-bold text-emerald-900 flex items-center gap-1">
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Điểm đạt yêu cầu:</span>
+                      {/* Expanded Body: Fuller criterion details + Evidence cards */}
+                      {isActiveCrit && (
+                        <div className="px-3.5 pb-3.5 pt-2.5 border-t border-slate-100 space-y-3 bg-slate-50/40 animate-in fade-in duration-150">
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 font-medium">
+                                Đóng góp:{' '}
+                                <strong className="text-slate-800">
+                                  {((criterion.score * criterion.weightPercent) / 100).toFixed(2)}đ
+                                </strong>
+                              </span>
+                              {criterion.runScores.length > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 font-mono">
+                                  G-EVAL: {criterion.runScores.map((r) => r.toFixed(1)).join(' · ')}
+                                </span>
+                              )}
+                              {criterion.uncertaintyFlag && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-100/80 text-amber-800 font-semibold">
+                                  Dao động ({criterion.variance.toFixed(2)})
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs text-slate-700 leading-relaxed">
+                              {criterion.rationale}
+                            </p>
                           </div>
-                          <ul className="list-disc list-inside text-gray-700 space-y-0.5">
-                            {criterion.strengths.map((s, i) => (
-                              <li key={i}>{s}</li>
-                            ))}
-                          </ul>
-                        </div>
 
-                        <div className="p-2.5 rounded-lg bg-amber-50/50 border border-amber-200/70 space-y-1">
-                          <div className="font-bold text-amber-900 flex items-center gap-1">
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                            <span>Cần lưu ý / bổ sung:</span>
-                          </div>
-                          <ul className="list-disc list-inside text-gray-700 space-y-0.5">
-                            {criterion.weaknesses.map((w, i) => (
-                              <li key={i}>{w}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
+                          {/* Điểm đạt & Cần lưu ý */}
+                          {(criterion.strengths.length > 0 || criterion.weaknesses.length > 0) && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                              {criterion.strengths.length > 0 && (
+                                <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-200/70 space-y-1">
+                                  <div className="font-semibold text-emerald-900 flex items-center gap-1">
+                                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>Điểm đạt</span>
+                                  </div>
+                                  <ul className="space-y-0.5 text-slate-700 list-disc list-inside leading-relaxed">
+                                    {criterion.strengths.slice(0, 3).map((s, i) => (
+                                      <li key={i}>{s}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                              {criterion.weaknesses.length > 0 && (
+                                <div className="p-2.5 rounded-lg bg-amber-50/60 border border-amber-200/70 space-y-1">
+                                  <div className="font-semibold text-amber-900 flex items-center gap-1">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                    <span>Cần lưu ý</span>
+                                  </div>
+                                  <ul className="space-y-0.5 text-slate-700 list-disc list-inside leading-relaxed">
+                                    {criterion.weaknesses.slice(0, 3).map((w, i) => (
+                                      <li key={i}>{w}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          )}
 
-                      {/* Dòng 3: Các thẻ Bằng chứng (Click vào -> Nhảy đúng trang trên PDF bên trái) */}
-                      <div className="space-y-2 pt-1">
-                        <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider flex items-center justify-between">
-                          <span>
-                            Bằng chứng trích xuất ({criterion.evidences.length} vị trí):
-                          </span>
-                          <span className="text-[#0F5B46] font-normal">
-                            Bấm vào thẻ để nhảy tới trang PDF
-                          </span>
-                        </div>
+                          {/* Gợi ý cải thiện */}
+                          {criterion.suggestions.length > 0 && (
+                            <div className="p-2.5 rounded-lg bg-sky-50/60 border border-sky-200/70 space-y-1 text-[11px]">
+                              <div className="font-semibold text-sky-900 flex items-center gap-1">
+                                <Lightbulb className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                <span>Gợi ý cải thiện</span>
+                              </div>
+                              <ul className="space-y-0.5 text-slate-700 list-disc list-inside leading-relaxed">
+                                {criterion.suggestions.slice(0, 2).map((sg, i) => (
+                                  <li key={i}>{sg}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
 
-                        <div className="space-y-2">
-                          {criterion.evidences.map((ev) => {
-                            const isActiveEv = activeEvidence?.id === ev.id;
-                            return (
-                              <div
-                                key={ev.id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setActiveCriterionId(criterion.id);
-                                  setActiveEvidence(ev);
-                                  setCurrentPdfPage(ev.page);
-                                }}
-                                className={`p-3 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
-                                  isActiveEv
-                                    ? 'bg-emerald-50/90 border-[#0F5B46] shadow-xs'
-                                    : 'bg-gray-50/80 hover:bg-emerald-50/40 border-gray-200'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold text-gray-900">
-                                    {ev.label}
-                                  </span>
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
-                                      isActiveEv
-                                        ? 'bg-[#0F5B46] text-white'
-                                        : 'bg-white text-[#0F5B46] border border-emerald-300'
+                          {/* Evidence Cards */}
+                          <div className="space-y-2">
+                            <div className="text-[11px] font-semibold text-slate-500">
+                              Bằng chứng trích xuất ({criterion.evidences.length})
+                            </div>
+                            {criterion.evidences.length === 0 ? (
+                              <p className="text-[11px] text-slate-400">
+                                Không có đoạn trích có số trang gắn với tiêu chí này.
+                              </p>
+                            ) : (
+                              criterion.evidences.map((ev) => {
+                                const isSelectedEv = activeEvidence?.id === ev.id;
+                                const activeCardTone =
+                                  ev.type === 'issue'
+                                    ? 'bg-rose-50/80 border-rose-400 shadow-2xs'
+                                    : ev.type === 'warning'
+                                      ? 'bg-amber-50/80 border-amber-400 shadow-2xs'
+                                      : 'bg-emerald-50/85 border-[#0F5B46] shadow-2xs';
+                                const activeBadgeTone =
+                                  ev.type === 'issue'
+                                    ? 'bg-rose-600 text-white'
+                                    : ev.type === 'warning'
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-[#0F5B46] text-white';
+
+                                return (
+                                  <button
+                                    key={ev.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveEvidence(ev);
+                                      setHighlightEnabled(true);
+                                      triggerPdfJump(ev.page, ev.id);
+                                    }}
+                                    className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
+                                      isSelectedEv
+                                        ? activeCardTone
+                                        : 'bg-white border-slate-200 hover:border-[#0F5B46]/50'
                                     }`}
                                   >
-                                    <MapPin className="w-3 h-3" />
-                                    Trang {ev.page} PDF
-                                  </span>
-                                </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-semibold text-slate-900 truncate">
+                                        {ev.label}
+                                      </span>
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                                          isSelectedEv
+                                            ? activeBadgeTone
+                                            : 'bg-[#EBF8F2] text-[#0F5B46]'
+                                        }`}
+                                      >
+                                        {isSelectedEv ? (
+                                          <Highlighter className="w-3 h-3" />
+                                        ) : (
+                                          <MapPin className="w-3 h-3" />
+                                        )}
+                                        Tr.{ev.page}
+                                      </span>
+                                    </div>
 
-                                <p className="text-[11px] text-gray-700 italic font-serif bg-white p-2 rounded border border-gray-200/80 leading-relaxed">
-                                  {ev.quote}
-                                </p>
-
-                                <div className="text-[11px] text-[#0F5B46] font-medium">
-                                  → Nhận xét: {ev.comment}
-                                </div>
-                              </div>
-                            );
-                          })}
+                                    {ev.quote && (
+                                      <p className="text-[11px] text-slate-600 italic leading-relaxed line-clamp-3">
+                                        “{ev.quote}”
+                                      </p>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   );
                 })}
-              </div>
-
-              {/* Sticky Footer bên phải: Chốt điểm & Đóng */}
-              <div className="p-3.5 bg-white border-t border-gray-200 flex items-center justify-between gap-3 shrink-0">
-                <div className="text-xs">
-                  <span className="text-gray-500">Điểm tổng kết sau điều chỉnh: </span>
-                  <strong className="text-base text-[#0F5B46]">
-                    {calculatedTotalScore.toFixed(2)} / 10
-                  </strong>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setIsCommentModalOpen(true)}
-                    icon={<MessageSquare className="w-3.5 h-3.5" />}
-                  >
-                    Ghi nhận xét
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      setIsApproved(true);
-                      setIsPdfOverlayOpen(false);
-                    }}
-                    icon={<CheckCircle className="w-3.5 h-3.5" />}
-                  >
-                    Lưu & Phê duyệt ({calculatedTotalScore}đ)
-                  </Button>
-                </div>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal: Ghi nhận xét của giảng viên */}
+      {/* Modal: Tự thêm câu hỏi phản biện */}
+      <Modal
+        isOpen={isAddQuestionModalOpen}
+        onClose={() => !savingQuestion && setIsAddQuestionModalOpen(false)}
+        title="Thêm câu hỏi phản biện của giảng viên"
+        maxWidth="lg"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={savingQuestion}
+              onClick={() => setIsAddQuestionModalOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              disabled={
+                savingQuestion || !manualQuestion.topic.trim() || !manualQuestion.question.trim()
+              }
+              onClick={handleAddManualQuestion}
+            >
+              {savingQuestion ? 'Đang lưu...' : 'Thêm câu hỏi'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Chủ đề câu hỏi <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="VD: Cơ chế khóa ghế khi thanh toán timeout"
+                value={manualQuestion.topic}
+                onChange={(e) => setManualQuestion({ ...manualQuestion, topic: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Trang PDF
+              </label>
+              <input
+                type="number"
+                min={1}
+                placeholder="VD: 15"
+                value={manualQuestion.page_no}
+                onChange={(e) => setManualQuestion({ ...manualQuestion, page_no: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Tiêu chí liên quan
+            </label>
+            <select
+              value={manualQuestion.related_criterion_code}
+              onChange={(e) =>
+                setManualQuestion({ ...manualQuestion, related_criterion_code: e.target.value })
+              }
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46]"
+            >
+              <option value="">Không gắn tiêu chí cụ thể</option>
+              {criteriaList.map((c) => (
+                <option key={c.id} value={c.code}>
+                  {c.code} · {c.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nội dung câu hỏi <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              rows={3}
+              placeholder="Nhập câu hỏi dự kiến hỏi sinh viên khi bảo vệ..."
+              value={manualQuestion.question}
+              onChange={(e) => setManualQuestion({ ...manualQuestion, question: e.target.value })}
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Ý kỳ vọng sinh viên trả lời (tùy chọn)
+            </label>
+            <input
+              type="text"
+              placeholder="VD: Trình bày được TTL của Redis hoặc Pessimistic Lock ở DB"
+              value={manualQuestion.expected_points}
+              onChange={(e) =>
+                setManualQuestion({ ...manualQuestion, expected_points: e.target.value })
+              }
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46]"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal: Instructor Comment */}
       <Modal
         isOpen={isCommentModalOpen}
         onClose={() => setIsCommentModalOpen(false)}
-        title="Nhận xét tổng kết của Giảng viên hướng dẫn"
+        title="Nhận xét gửi nhóm sinh viên"
+        maxWidth="lg"
         footer={
           <>
             <Button variant="outline" onClick={() => setIsCommentModalOpen(false)}>
               Đóng
             </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setIsCommentModalOpen(false);
-              }}
-            >
+            <Button variant="primary" onClick={() => setIsCommentModalOpen(false)}>
               Lưu nhận xét
             </Button>
           </>
         }
       >
-        <div className="space-y-3 text-xs">
-          <p className="text-gray-600">
-            Nhận xét này sẽ được đính kèm cùng bảng điểm chi tiết gửi tới nhóm sinh viên:
-          </p>
-          <textarea
-            rows={5}
-            value={teacherComment}
-            onChange={(e) => setTeacherComment(e.target.value)}
-            className="w-full p-3 border border-gray-300 rounded-xl text-xs leading-relaxed focus:ring-2 focus:ring-[#0F5B46] outline-none"
-          />
-        </div>
+        <textarea
+          rows={6}
+          value={teacherComment}
+          onChange={(e) => setTeacherComment(e.target.value)}
+          placeholder="Nhập nhận xét ngắn gọn cho nhóm..."
+          className="w-full p-3 border border-slate-200 rounded-xl text-sm leading-relaxed focus:ring-2 focus:ring-[#0F5B46]/20 focus:border-[#0F5B46] outline-none"
+        />
       </Modal>
     </div>
   );
@@ -1462,12 +1874,12 @@ export default function EvaluationSummaryPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-center text-gray-400 text-xs">
-          Đang tải trang đánh giá bài nộp...
+        <div className="p-8 text-center text-slate-400 text-xs">
+          Đang tải trang đánh giá...
         </div>
       }
     >
-      <EvaluationDetailRedesigned />
+      <EvaluationDetailMinimal />
     </Suspense>
   );
 }
