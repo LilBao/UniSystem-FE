@@ -1,16 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import {
-  FileText,
-  HelpCircle,
-  Copy,
-  Check,
-  Sparkles,
-  Filter,
-  ChevronRight,
-  MessageSquare,
-} from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Filter } from 'lucide-react';
 import {
   AISignalLevel,
   Pipeline4DetailResult,
@@ -20,8 +11,6 @@ import {
 interface AiSignalVisualDashboardProps {
   result: Pipeline4DetailResult;
   onOpenSegmentPdf: (seg: SegmentSignalDetail) => void;
-  onInspectSegmentInList: (seg: SegmentSignalDetail) => void;
-  onAddNoteForSegment: (seg: SegmentSignalDetail) => void;
 }
 
 const LEVEL_COLORS: Record<
@@ -80,12 +69,7 @@ function shortSection(title: string, max = 26): string {
 export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = ({
   result,
   onOpenSegmentPdf,
-  onInspectSegmentInList,
-  onAddNoteForSegment,
 }) => {
-  const [selectedPage, setSelectedPage] = useState<number | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
   const segments = useMemo(() => result.segments || [], [result.segments]);
   const sectionProfiles = useMemo(
     () => result.section_profiles || [],
@@ -138,17 +122,6 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
     return { pageSlots: slots, maxPage: cappedMax };
   }, [segments, sectionProfiles]);
 
-  // Segments matching selected page (or top notable segments by default)
-  const focusedSegments = useMemo(() => {
-    if (selectedPage !== null) {
-      return segments.filter((s) => s.page_no === selectedPage);
-    }
-    // Default: show segments with LLM verification questions first, then highest signal
-    const withQ = segments.filter((s) => Boolean(s.verification_question));
-    if (withQ.length > 0) return withQ.slice(0, 4);
-    return segments.slice(0, 4);
-  }, [segments, selectedPage]);
-
   // 2. Radar SVG geometry
   const radarCx = 160;
   const radarCy = 132;
@@ -194,12 +167,6 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
   const eligibilityTotal = Math.max(1, result.eligibility.total_blocks);
   const eligiblePct = Math.round((result.eligibility.eligible_blocks / eligibilityTotal) * 100);
 
-  const handleCopy = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
-  };
-
   return (
     <div className="space-y-4">
       {/* DIAGRAM 1: Interactive Report Page Signal Heatmap Timeline */}
@@ -210,8 +177,8 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
               Bản đồ tín hiệu dọc báo cáo (Trang 1 → Trang {maxPage})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Nhìn lướt toàn bộ báo cáo trong 3 giây — bấm vào bất kỳ cột trang nào để soi đoạn văn
-              &amp; câu hỏi vấn đáp tương ứng.
+              Nhìn lướt toàn bộ báo cáo trong 3 giây — bấm vào bất kỳ cột trang nào để mở đối chiếu
+              trực tiếp trên PDF.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
@@ -225,17 +192,8 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
               <span className="w-2.5 h-2.5 rounded-xs bg-rose-500" /> Đậm văn phong AI
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-indigo-500" /> Có câu hỏi vấn đáp
+              <span className="w-2 h-2 rounded-full bg-indigo-500" /> Đã thẩm định LLM
             </span>
-            {selectedPage !== null && (
-              <button
-                type="button"
-                onClick={() => setSelectedPage(null)}
-                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-              >
-                Bỏ lọc Tr.{selectedPage}
-              </button>
-            )}
           </div>
         </div>
 
@@ -280,42 +238,24 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                 const x = 16 + idx * colW;
                 const barW = Math.max(8, Math.min(18, colW - 4));
                 const barX = x + (colW - barW) / 2;
-                const isSelected = selectedPage === slot.page;
-                const hasData = slot.count > 0 && slot.level !== null;
+                const hasData = slot.count > 0 && slot.level !== null && slot.topSegment !== null;
                 const barH = hasData ? Math.max(12, Math.round(slot.maxScore * 78)) : 8;
                 const barY = 102 - barH;
-                const fill = hasData
-                  ? LEVEL_COLORS[slot.level!].fill
-                  : '#E2E8F0';
+                const fill = hasData ? LEVEL_COLORS[slot.level!].fill : '#E2E8F0';
 
                 return (
                   <g
                     key={slot.page}
                     onClick={() => {
-                      if (!hasData) return;
-                      setSelectedPage((prev) => (prev === slot.page ? null : slot.page));
+                      if (slot.topSegment) onOpenSegmentPdf(slot.topSegment);
                     }}
-                    className={hasData ? 'cursor-pointer' : 'opacity-65'}
+                    className={hasData ? 'cursor-pointer hover:opacity-80' : 'opacity-65'}
                   >
                     <title>
                       {hasData
-                        ? `Trang ${slot.page}: ${slot.count} đoạn · Mức ${LEVEL_COLORS[slot.level!].label}`
+                        ? `Trang ${slot.page}: ${slot.count} đoạn · ${LEVEL_COLORS[slot.level!].label} (Bấm để mở PDF)`
                         : `Trang ${slot.page}: Không có đoạn văn xuôi hợp lệ (đã lọc bảng/hình/mục lục)`}
                     </title>
-
-                    {/* Highlight backdrop on selected page */}
-                    {isSelected && (
-                      <rect
-                        x={barX - 3}
-                        y={12}
-                        width={barW + 6}
-                        height={108}
-                        rx={6}
-                        fill="#ECFDF5"
-                        stroke="#0F5B46"
-                        strokeWidth="1.2"
-                      />
-                    )}
 
                     {/* Bar */}
                     <rect
@@ -325,7 +265,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                       height={barH}
                       rx={4}
                       fill={fill}
-                      opacity={selectedPage && !isSelected ? 0.35 : 0.92}
+                      opacity={0.92}
                       className="transition-all duration-150"
                     />
 
@@ -339,15 +279,13 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                       />
                     )}
 
-                    {/* Page number tick (show every page if <= 24, else every 2nd + selected) */}
-                    {(maxPage <= 24 || slot.page === 1 || slot.page % 2 === 0 || isSelected) && (
+                    {/* Page number tick */}
+                    {(maxPage <= 24 || slot.page === 1 || slot.page % 2 === 0) && (
                       <text
                         x={barX + barW / 2}
                         y={118}
                         textAnchor="middle"
-                        className={`text-[9.5px] font-mono ${
-                          isSelected ? 'fill-[#0F5B46] font-bold' : 'fill-slate-400'
-                        }`}
+                        className="text-[9.5px] font-mono fill-slate-400"
                       >
                         {slot.page}
                       </text>
@@ -486,7 +424,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                 Sơ đồ dao động tín hiệu theo từng Mục / Chương
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Phát hiện nhanh chương nào bật cao hơn mặt bằng chung — bấm vào mục để lọc trang.
+                Phát hiện nhanh chương nào bật cao hơn mặt bằng chung — bấm vào mục để mở PDF.
               </p>
             </div>
             <span className="text-[11px] text-slate-400 shrink-0">
@@ -587,33 +525,20 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                   const y = 20 + idx * 30;
                   const endX = chartX + Math.min(1, sec.mean_signal_score) * chartW;
                   const color = LEVEL_COLORS[sec.level].fill;
-                  const isActive = selectedPage === sec.page_start;
+                  const firstSeg = segments.find((s) => s.page_no === sec.page_start) || null;
 
                   return (
                     <g
                       key={`${sec.page_start}-${sec.section_title}`}
-                      onClick={() =>
-                        setSelectedPage((prev) =>
-                          prev === sec.page_start ? null : sec.page_start
-                        )
-                      }
-                      className="cursor-pointer"
+                      onClick={() => {
+                        if (firstSeg) onOpenSegmentPdf(firstSeg);
+                      }}
+                      className={firstSeg ? 'cursor-pointer hover:opacity-80' : ''}
                     >
                       <title>
                         {sec.section_title} (Tr.{sec.page_start}) · {sec.segment_count} đoạn · Lệch nội
                         bộ {Math.round(sec.style_shift_from_doc * 100)}%
                       </title>
-
-                      {isActive && (
-                        <rect
-                          x={2}
-                          y={y - 12}
-                          width={534}
-                          height={24}
-                          rx={6}
-                          fill="#ECFDF5"
-                        />
-                      )}
 
                       <text
                         x={8}
@@ -625,11 +550,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                       <text
                         x={38}
                         y={y + 3}
-                        className={`text-[10.5px] ${
-                          isActive
-                            ? 'fill-[#0F5B46] font-bold'
-                            : 'fill-slate-700 font-medium'
-                        }`}
+                        className="text-[10.5px] fill-slate-700 font-medium"
                       >
                         {shortSection(sec.section_title, 25)}
                       </text>
@@ -641,7 +562,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                         x2={endX}
                         y2={y}
                         stroke={color}
-                        strokeWidth={isActive ? 3.2 : 2.2}
+                        strokeWidth={2.2}
                         strokeLinecap="round"
                       />
 
@@ -649,7 +570,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
                       <circle
                         cx={endX}
                         cy={y}
-                        r={isActive ? 6.5 : 5}
+                        r={5}
                         fill={color}
                         stroke="#FFFFFF"
                         strokeWidth="1.5"
@@ -663,206 +584,86 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
         </section>
       </div>
 
-      {/* ROW 3: Oral-Defense Quick Prompt Cards (Left 7 cols) + Eligibility Funnel Diagram (Right 5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Quick Oral Defense Prompts (Focused by selected page or top LLM-audited segments) */}
-        <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#0F5B46]" />
-              <h3 className="text-sm font-bold text-slate-900">
-                {selectedPage !== null
-                  ? `Điểm cần hỏi vấn đáp tại Trang ${selectedPage}`
-                  : 'Gợi ý hỏi nhanh khi vấn đáp (Top đoạn nổi bật)'}
-              </h3>
-            </div>
-            {selectedPage !== null && (
-              <button
-                type="button"
-                onClick={() => setSelectedPage(null)}
-                className="text-xs font-semibold text-[#0F5B46] hover:underline cursor-pointer"
-              >
-                Xem toàn bài
-              </button>
-            )}
+      {/* ROW 3: Eligibility Filter Diagram (Left 6 cols) + Instructor Quick Summary (Right 6 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3.5">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-[#0F5B46]" />
+            <h3 className="text-sm font-bold text-slate-900">
+              Sơ đồ lọc chống báo oan (Tier 1)
+            </h3>
           </div>
 
-          {focusedSegments.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-500">
-              Không có đoạn văn đáng chú ý tại trang này.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {focusedSegments.map((seg) => {
-                const lc = LEVEL_COLORS[seg.level];
-                return (
-                  <div
-                    key={seg.segment_id}
-                    className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${lc.badge}`}
-                        >
-                          {lc.label}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-800 truncate">
-                          Tr.{seg.page_no} · {seg.section_title || 'Đoạn văn'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSegmentPdf(seg)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#0F5B46] text-[11px] font-semibold cursor-pointer"
-                        >
-                          <FileText className="w-3 h-3" />
-                          PDF Tr.{seg.page_no}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onAddNoteForSegment(seg)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
-                          title="Ghi chú đoạn này"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                      “{seg.text_excerpt}”
-                    </p>
-
-                    {seg.verification_question ? (
-                      <div className="rounded-lg bg-emerald-50/80 border border-emerald-200/80 px-3 py-2 flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2 min-w-0">
-                          <HelpCircle className="w-3.5 h-3.5 text-[#0F5B46] mt-0.5 shrink-0" />
-                          <p className="text-xs font-medium text-slate-800 leading-relaxed">
-                            {seg.verification_question}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(seg.segment_id, seg.verification_question || '')
-                          }
-                          className="p-1 rounded text-[#0F5B46] hover:bg-emerald-100 shrink-0 cursor-pointer"
-                          title="Sao chép câu hỏi"
-                        >
-                          {copiedId === seg.segment_id ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-slate-500">
-                        {seg.reasons[0]}
-                      </div>
-                    )}
-
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => onInspectSegmentInList(seg)}
-                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#0F5B46] hover:underline cursor-pointer"
-                      >
-                        Xem đầy đủ chỉ số đoạn này
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* DIAGRAM 4: Eligibility Filter Visual Proportion + Summary Guidance */}
-        <section className="lg:col-span-5 space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-3.5">
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-[#0F5B46]" />
-              <h3 className="text-sm font-bold text-slate-900">
-                Sơ đồ lọc chống báo oan (Tier 1)
-              </h3>
-            </div>
-
-            {/* Stacked visual bar */}
-            <div className="space-y-1.5">
-              <div className="flex h-3.5 w-full rounded-full overflow-hidden bg-slate-100">
-                <div
-                  className="bg-[#0F5B46] h-full"
-                  style={{ width: `${Math.max(6, eligiblePct)}%` }}
-                  title={`Văn xuôi hợp lệ: ${result.eligibility.eligible_blocks} đoạn`}
-                />
-                {EXCLUSION_META.map((item) => {
-                  const val = result.eligibility.exclusion_breakdown[item.key] || 0;
-                  if (val <= 0) return null;
-                  const pct = (val / eligibilityTotal) * 100;
-                  return (
-                    <div
-                      key={item.key}
-                      style={{ width: `${pct}%`, backgroundColor: item.color }}
-                      className="h-full"
-                      title={`${item.label}: ${val} khối`}
-                    />
-                  );
-                })}
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500">
-                <span>
-                  <b className="text-[#0F5B46]">{result.eligibility.eligible_blocks}</b> đoạn văn
-                  xuôi ({result.eligibility.analyzed_word_count.toLocaleString()} từ)
-                </span>
-                <span>
-                  Đã lọc <b>{result.eligibility.excluded_blocks}</b> /{' '}
-                  {result.eligibility.total_blocks} khối
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          {/* Stacked visual bar */}
+          <div className="space-y-1.5">
+            <div className="flex h-3.5 w-full rounded-full overflow-hidden bg-slate-100">
+              <div
+                className="bg-[#0F5B46] h-full"
+                style={{ width: `${Math.max(6, eligiblePct)}%` }}
+                title={`Văn xuôi hợp lệ: ${result.eligibility.eligible_blocks} đoạn`}
+              />
               {EXCLUSION_META.map((item) => {
                 const val = result.eligibility.exclusion_breakdown[item.key] || 0;
                 if (val <= 0) return null;
+                const pct = (val / eligibilityTotal) * 100;
                 return (
                   <div
                     key={item.key}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/60"
-                  >
-                    <span className="inline-flex items-center gap-1.5 text-slate-600 truncate">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    <span className="font-mono font-semibold text-slate-800 ml-1">{val}</span>
-                  </div>
+                    style={{ width: `${pct}%`, backgroundColor: item.color }}
+                    className="h-full"
+                    title={`${item.label}: ${val} khối`}
+                  />
                 );
               })}
             </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>
+                <b className="text-[#0F5B46]">{result.eligibility.eligible_blocks}</b> đoạn văn xuôi
+                ({result.eligibility.analyzed_word_count.toLocaleString()} từ)
+              </span>
+              <span>
+                Đã lọc <b>{result.eligibility.excluded_blocks}</b> /{' '}
+                {result.eligibility.total_blocks} khối
+              </span>
+            </div>
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-2.5">
-            <h3 className="text-sm font-bold text-slate-900">Tóm tắt nhanh cho giảng viên</h3>
-            <p className="text-xs text-slate-700 leading-relaxed bg-emerald-50/50 border border-emerald-200/60 rounded-xl p-3">
-              {result.recommendation}
-            </p>
-            <ul className="space-y-1.5 text-xs text-slate-600">
-              {result.warning_reasons.slice(0, 4).map((r, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0F5B46] mt-1.5 shrink-0" />
-                  <span>{r}</span>
-                </li>
-              ))}
-            </ul>
+          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+            {EXCLUSION_META.map((item) => {
+              const val = result.eligibility.exclusion_breakdown[item.key] || 0;
+              if (val <= 0) return null;
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/60"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-slate-600 truncate">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span className="font-mono font-semibold text-slate-800 ml-1">{val}</span>
+                </div>
+              );
+            })}
           </div>
+        </section>
+
+        <section className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs space-y-2.5">
+          <h3 className="text-sm font-bold text-slate-900">Tóm tắt nhanh cho giảng viên</h3>
+          <p className="text-xs text-slate-700 leading-relaxed bg-emerald-50/50 border border-emerald-200/60 rounded-xl p-3">
+            {result.recommendation}
+          </p>
+          <ul className="space-y-1.5 text-xs text-slate-600">
+            {result.warning_reasons.slice(0, 4).map((r, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#0F5B46] mt-1.5 shrink-0" />
+                <span>{r}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
     </div>

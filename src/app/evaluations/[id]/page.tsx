@@ -1420,7 +1420,7 @@ function EvaluationDetailMinimal() {
             {/* Left Pane: Continuous Scrollable PDF Viewer with Live Highlighting */}
             <div style={{ width: `${leftPanePercent}%` }} className="h-full min-w-0">
               <PdfEvidenceViewer
-                pdfUrl={MOCK_SUBMISSION_REPORT.pdfUrl}
+                pdfUrl={`/api/v1/submissions/${targetSubmissionId}/report-pdf`}
                 totalPages={meta.pdfTotalPages}
                 currentPage={currentPdfPage}
                 onPageChange={setCurrentPdfPage}

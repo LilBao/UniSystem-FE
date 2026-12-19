@@ -714,16 +714,6 @@ function AiSignalsContent() {
               <AiSignalVisualDashboard
                 result={p4Result}
                 onOpenSegmentPdf={handleOpenSegmentPdf}
-                onInspectSegmentInList={(seg) => {
-                  setExpandedSegmentId(seg.segment_id);
-                  setLevelFilter('all');
-                  setSegmentSearch('');
-                  setActiveTab('segments');
-                }}
-                onAddNoteForSegment={(seg) => {
-                  setNoteSegmentId(seg.segment_id);
-                  setActiveTab('notes');
-                }}
               />
             ) : activeTab === 'segments' ? (
               <section className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">

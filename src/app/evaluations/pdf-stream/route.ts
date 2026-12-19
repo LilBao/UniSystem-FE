@@ -4,15 +4,14 @@ import path from 'path';
 
 export async function GET() {
   try {
-    // Đường dẫn tới file PDF mẫu trong thư mục PDF của dự án (giả lập URL stream từ Backend)
-    const pdfPath = path.resolve(
-      process.cwd(),
-      '..',
-      'PDF',
-      'Report_DATH_Group_2433037_2310133_2310182.pdf'
-    );
+    // Tìm file PDF mẫu trong thư mục PDF-data-test (hoặc fallback thư mục PDF cũ)
+    const candidateDirs = ['PDF-data-test', 'PDF'];
+    const fileName = 'Report_DATH_Group_2433037_2310133_2310182.pdf';
+    const pdfPath = candidateDirs
+      .map((dir) => path.resolve(process.cwd(), '..', dir, fileName))
+      .find((p) => fs.existsSync(p));
 
-    if (!fs.existsSync(pdfPath)) {
+    if (!pdfPath) {
       return new NextResponse('Không tìm thấy file PDF báo cáo mẫu', { status: 404 });
     }
 
