@@ -163,9 +163,13 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
     return picked.slice(0, 10);
   }, [sectionProfiles]);
 
-  // 4. Eligibility stacked bar segments
+  // 4. Eligibility stacked bar segments (unit-consistent on raw blocks; merged segments shown separately)
   const eligibilityTotal = Math.max(1, result.eligibility.total_blocks);
   const eligiblePct = Math.round((result.eligibility.eligible_blocks / eligibilityTotal) * 100);
+  const analyzedSegments =
+    result.eligibility.analyzed_segments && result.eligibility.analyzed_segments > 0
+      ? result.eligibility.analyzed_segments
+      : result.segments.length;
 
   return (
     <div className="space-y-4">
@@ -600,7 +604,7 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
               <div
                 className="bg-[#0F5B46] h-full"
                 style={{ width: `${Math.max(6, eligiblePct)}%` }}
-                title={`Văn xuôi hợp lệ: ${result.eligibility.eligible_blocks} đoạn`}
+                title={`Khối đạt điều kiện: ${result.eligibility.eligible_blocks} khối (gộp thành ${analyzedSegments} đoạn)`}
               />
               {EXCLUSION_META.map((item) => {
                 const val = result.eligibility.exclusion_breakdown[item.key] || 0;
@@ -618,8 +622,9 @@ export const AiSignalVisualDashboard: React.FC<AiSignalVisualDashboardProps> = (
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-500">
               <span>
-                <b className="text-[#0F5B46]">{result.eligibility.eligible_blocks}</b> đoạn văn xuôi
-                ({result.eligibility.analyzed_word_count.toLocaleString()} từ)
+                <b className="text-[#0F5B46]">{result.eligibility.eligible_blocks}</b> khối đạt →{' '}
+                <b>{analyzedSegments}</b> đoạn phân tích (
+                {result.eligibility.analyzed_word_count.toLocaleString()} từ)
               </span>
               <span>
                 Đã lọc <b>{result.eligibility.excluded_blocks}</b> /{' '}

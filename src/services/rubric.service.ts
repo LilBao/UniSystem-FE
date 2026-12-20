@@ -1,13 +1,11 @@
 import api from './api';
 import {
   CseDefaultRubricResponse,
-  RubricConfig,
   RubricVersionCreate,
   RubricVersionListResponse,
   RubricVersionResponse,
   RubricVersionUpdate,
 } from '@/types';
-import { mockRubricConfig } from './mockData';
 
 export const rubricService = {
   async getCseDefault(): Promise<CseDefaultRubricResponse> {
@@ -67,10 +65,5 @@ export const rubricService = {
 
   async deleteRubricVersion(rubricVersionId: string): Promise<void> {
     await api.delete(`/api/v1/rubrics/${rubricVersionId}`);
-  },
-
-  // Giữ lại riêng cho src/hooks/useEvaluationDetail.ts (trang /evaluations đang tạm giữ nguyên)
-  async getRubricConfig(): Promise<RubricConfig> {
-    return mockRubricConfig;
   },
 };

@@ -19,6 +19,9 @@ import {
   Search,
   Bookmark,
   Sparkles,
+  ChevronLeft,
+  Cpu,
+  Clock,
 } from 'lucide-react';
 import { Topbar } from '@/components/layout/Topbar';
 import { EvaluationSubNav } from '@/components/layout/EvaluationSubNav';
@@ -28,13 +31,14 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { pipelineService } from '@/services/pipeline.service';
 import { referenceService } from '@/services/reference.service';
+import { submissionService } from '@/services/submission.service';
+import { projectService } from '@/services/project.service';
+import { groupService } from '@/services/group.service';
 import {
   Pipeline2DetailResult,
   ResolvedReferenceDetail,
   ClaimCitationDetail,
 } from '@/types';
-
-const DEFAULT_SUBMISSION_ID = '2387a33f-cb2d-40ef-808b-291348cb17c9';
 
 function isUuid(val?: string): boolean {
   if (!val) return false;
@@ -100,8 +104,15 @@ function getIdentifier(ref: ResolvedReferenceDetail): string {
 
 function CitationsContent() {
   const params = useParams();
-  const rawId = (params?.id as string) || '';
-  const submissionId = isUuid(rawId) ? rawId : DEFAULT_SUBMISSION_ID;
+  const rawId = typeof params?.id === 'string' ? params.id : '';
+  const submissionId = isUuid(rawId) ? rawId : '';
+
+  // Submission metadata (synchronized with P1, P3, P4)
+  const [meta, setMeta] = useState({
+    projectTitle: 'Đang tải thông tin đề án...',
+    groupName: 'Đang tải...',
+    attemptNo: 1,
+  });
 
   // Tab xem: 'references' (danh mục tài liệu tham khảo) hoặc 'citations' (đối soát trích dẫn chi tiết)
   const [activeTab, setActiveTab] = useState<'references' | 'citations'>('references');
@@ -129,12 +140,40 @@ function CitationsContent() {
   const [runningAction, setRunningAction] = useState<'resolve' | 'p2' | null>(null);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
-  // Fetch dữ liệu từ API Backend: GET /api/v1/submissions/{submission_id}/pipelines/p2/results
+  // Fetch dữ liệu từ API Backend: GET /api/v1/submissions/{submission_id} & /pipelines/p2/results
   const fetchP2Results = useCallback(async () => {
+    if (!submissionId) {
+      setLoading(false);
+      setApiError('Mã bài nộp không hợp lệ.');
+      return;
+    }
     try {
       setLoading(true);
       setApiError(null);
-      const data = await pipelineService.getPipeline2Results(submissionId);
+      const [subRes, data] = await Promise.all([
+        submissionService.getSubmissionDetail(submissionId).catch(() => null),
+        pipelineService.getPipeline2Results(submissionId),
+      ]);
+      if (subRes) {
+        let projectTitle = `Bài nộp ${submissionId.slice(0, 8)}`;
+        let groupName = 'Nhóm sinh viên';
+        try {
+          const [proj, groupsRes] = await Promise.all([
+            projectService.getProject(subRes.project_id).catch(() => null),
+            groupService.listGroups(subRes.project_id).catch(() => null),
+          ]);
+          if (proj?.title) projectTitle = proj.title;
+          const grp = groupsRes?.items.find((g) => g.id === subRes.group_id);
+          if (grp?.name) groupName = grp.name;
+        } catch {
+          // keep fallback metadata
+        }
+        setMeta({
+          projectTitle,
+          groupName,
+          attemptNo: subRes.attempt_no || 1,
+        });
+      }
       setP2Result(data);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi khi gọi API kết quả Pipeline 2';
@@ -397,47 +436,61 @@ function CitationsContent() {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#F9FAFB] min-h-screen">
+    <div className="flex-1 flex flex-col min-w-0 bg-[#F8FAFC] min-h-screen">
       <Topbar
         breadcrumbs={[
-          { label: 'Chi tiết bài đánh giá', href: `/evaluations/${rawId || submissionId}` },
-          { label: 'Kiểm định trích dẫn khoa học (Pipeline 2)' },
+          { label: 'Danh sách bài đánh giá', href: '/overview' },
+          { label: meta.projectTitle, href: `/evaluations/${rawId || submissionId}` },
+          { label: 'Thẩm định trích dẫn' },
         ]}
       />
 
-      <div className="p-6 md:p-8 max-w-7xl mx-auto w-full space-y-6">
-        {/* Header Title & Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-gray-200">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 className="text-2xl font-bold text-gray-900 tracking-tight">
-                Kiểm Định Trích Dẫn & Danh Mục Tham Khảo
-              </h2>
-              {p2Result ? (
-                <Badge variant="success" size="sm">
-                  ● Dữ liệu trực tiếp từ Backend
-                </Badge>
-              ) : (
-                <Badge variant="neutral" size="sm">
-                  Chưa có dữ liệu
-                </Badge>
-              )}
+      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        {/* Compact Header (synchronized with P1, P3, P4) */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Link
+              href={`/evaluations/${rawId || submissionId}`}
+              className="mt-0.5 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors shrink-0"
+              title="Quay lại tổng hợp đánh giá"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </Link>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
+                  {meta.projectTitle}
+                </h1>
+                {!p2Result && !loading && (
+                  <Badge variant="neutral" size="sm">
+                    Chưa có dữ liệu
+                  </Badge>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 mt-0.5">
+                <span className="font-medium text-slate-700">{meta.groupName}</span>
+                <span>·</span>
+                <span>Lần nộp #{meta.attemptNo}</span>
+                {p2Result?.model_version && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Cpu className="w-3 h-3 text-slate-400" />
+                      {p2Result.model_version}
+                    </span>
+                  </>
+                )}
+                {typeof p2Result?.duration_seconds === 'number' && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-slate-400" />
+                      {p2Result.duration_seconds.toFixed(1)}s
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
-            <p className="text-xs text-gray-500 mt-1 flex items-center gap-2">
-              <span>Đề án: <b>{submissionId}</b></span>
-              {p2Result?.model_version && (
-                <>
-                  <span>•</span>
-                  <span>Mô hình: <b>{p2Result.model_version}</b></span>
-                </>
-              )}
-              {p2Result?.duration_seconds && (
-                <>
-                  <span>•</span>
-                  <span>Thời gian thẩm định: <b>{p2Result.duration_seconds}s</b></span>
-                </>
-              )}
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -490,8 +543,8 @@ function CitationsContent() {
           </div>
         )}
 
-        {/* 4 Thẻ Thống Kê Tổng Quan */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {/* 5 Thẻ Thống Kê Tổng Quan (gồm đủ SUPPORT / REFUTE / NEI / Chưa trích dẫn) */}
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <Card padding="md" className="bg-white border-gray-200">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -513,7 +566,7 @@ function CitationsContent() {
           <Card padding="md" className="bg-white border-emerald-100">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-emerald-700 uppercase tracking-wider">
-                Đã thẩm định khớp (SUPPORT)
+                Khớp nguồn (SUPPORT)
               </span>
               <CheckCircle className="w-4 h-4 text-emerald-600" />
             </div>
@@ -522,20 +575,38 @@ function CitationsContent() {
                 {loading ? '...' : (p2Result?.metrics?.support ?? 0)}
               </span>
               <span className="text-xs font-semibold text-emerald-600">
-                {counts.total > 0
-                  ? `${Math.round(((p2Result?.metrics?.support ?? 0) / (counts.cited || 1)) * 100)}% trích dẫn`
+                {counts.cited > 0
+                  ? `${Math.round(((p2Result?.metrics?.support ?? 0) / counts.cited) * 100)}% cặp`
                   : ''}
               </span>
             </div>
             <div className="mt-2 text-[11px] text-emerald-600 font-medium">
-              Khớp chính xác với tài liệu nguồn
+              Khớp với bằng chứng tài liệu nguồn
+            </div>
+          </Card>
+
+          <Card padding="md" className="bg-white border-red-100">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-red-700 uppercase tracking-wider">
+                Bác bỏ (REFUTE)
+              </span>
+              <AlertTriangle className="w-4 h-4 text-red-600" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-3xl font-extrabold text-red-700">
+                {loading ? '...' : (p2Result?.metrics?.refute ?? 0)}
+              </span>
+              <span className="text-xs font-semibold text-red-600">cặp</span>
+            </div>
+            <div className="mt-2 text-[11px] text-red-600 font-medium">
+              Mâu thuẫn nguồn (cần GV kiểm tra)
             </div>
           </Card>
 
           <Card padding="md" className="bg-white border-amber-100">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider">
-                Cần duyệt (NEI)
+                Chưa đủ bằng chứng (NEI)
               </span>
               <AlertCircle className="w-4 h-4 text-amber-600" />
             </div>
@@ -543,17 +614,17 @@ function CitationsContent() {
               <span className="text-3xl font-extrabold text-amber-700">
                 {loading ? '...' : (p2Result?.metrics?.nei ?? 0)}
               </span>
-              <span className="text-xs font-semibold text-amber-800">mục</span>
+              <span className="text-xs font-semibold text-amber-800">cặp</span>
             </div>
             <div className="mt-2 text-[11px] text-amber-700 font-medium">
-              Cần đối chiếu thêm với tài liệu gốc
+              Cần đối chiếu thêm tài liệu gốc
             </div>
           </Card>
 
           <Card padding="md" className="bg-white border-blue-100">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-blue-800 uppercase tracking-wider">
-                Chưa có trích dẫn trong bài
+                Chưa có trích dẫn
               </span>
               <Bookmark className="w-4 h-4 text-blue-600" />
             </div>
@@ -564,7 +635,7 @@ function CitationsContent() {
               <span className="text-xs text-blue-700 font-semibold">tài liệu</span>
             </div>
             <div className="mt-2 text-[11px] text-blue-700 font-medium">
-              Có trong mục References nhưng chưa dẫn chứng
+              Có trong References nhưng chưa ghép cặp
             </div>
           </Card>
         </div>

@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# UniSystem Frontend
 
-## Getting Started
+> Giao diện web đa vai trò (Quản trị viên, Giảng viên, Sinh viên) cho hệ thống tự động đánh giá đề án sinh viên **UniSystem** (Đồ án Chuyên ngành CO4029).
+> Xây dựng trên **Next.js 16.4.3** (App Router), **React 19.3.0**, **TypeScript 5 (`strict: true`)**, **Tailwind CSS v4** và **PDF.js (`pdfjs-dist 6.5.438`)**.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Tính năng & Các màn hình chính
+
+Toàn bộ giao diện kết nối trực tiếp với API thật từ `UniSystem-Auth` (cổng `8001`) và `UniSystem-BE` (cổng `8000`) thông qua Next.js rewrites — **không sử dụng mock data**:
+
+- **Xác thực & điều hướng theo vai trò:** `/login`, `/register`, phân quyền giao diện Admin / Giảng viên / Sinh viên.
+- **Quản lý học vụ & nộp bài:** `/overview`, `/courses`, `/courses/[id]`, `/rubric`, `/members`, `/student/submit` (tải lên PDF báo cáo + ZIP mã nguồn và kích hoạt Layer 1).
+- **Không gian đánh giá 4 phân hệ đồng bộ theo `submission_id`:**
+  - **Tổng hợp & Chấm Rubric (P1):** `/evaluations/[id]` — hiển thị điểm có trọng số (`total_raw_score`), phương sai giữa 3 lượt chấm, cờ `Dao động`, trình xem PDF song song (`PdfEvidenceViewer`) tải trực tiếp từ `GET /api/v1/submissions/{id}/report-pdf` kèm tô sáng bằng chứng, quản lý câu hỏi phản biện.
+  - **Thẩm định trích dẫn (P2):** `/evaluations/[id]/citations` — danh mục tài liệu tham khảo đã phân giải (Crossref / Open Library / Web-RFC), thẻ tổng quan đủ 5 trạng thái (`Tổng nguồn`, `SUPPORT`, `REFUTE`, `NEI`, `Chưa trích dẫn`) và chi tiết đối soát mệnh đề nguyên tử.
+  - **Đối soát Code – Báo cáo (P3):** `/evaluations/[id]/code-audit` — danh sách phán quyết theo khẳng định kỹ thuật, điểm nhấn kiến trúc PageRank (top 15 cụm tính năng) và sơ đồ liên kết hai phía tương tác SVG.
+  - **Tín hiệu văn phong AI (P4):** `/evaluations/[id]/ai-signals` — bảng điều khiển tín hiệu tham khảo phi trừng phạt (`academic_score_effect = 0`), bản đồ tín hiệu dọc báo cáo, biểu đồ radar 5 trục, sơ đồ lọc Tier 1 tách bạch rõ `excluded_blocks`, `eligible_blocks` và `analyzed_segments`, cùng ghi chú vấn đáp của giảng viên.
+
+> **Lưu ý phạm vi hiện tại (ĐACN):** Các thao tác chỉnh sửa/duyệt điểm trên màn hình P1 hiện mới phản hồi cục bộ trên giao diện; phần lưu `human_overrides` vào DB và xuất báo cáo phản hồi PDF/CSV thuộc Layer 3 sẽ hoàn thiện ở giai đoạn ĐATN.
+
+---
+
+## Cấu trúc thư mục
+
+```text
+UniSystem-FE/
+├── next.config.ts                   # Proxy rewrites sang Auth (:8001) và Backend (:8000)
+├── src/
+│   ├── app/                         # Next.js App Router pages (11 màn hình chính)
+│   │   └── evaluations/[id]/        # 4 tab đánh giá đồng bộ (page, citations, code-audit, ai-signals)
+│   ├── components/
+│   │   ├── evaluation/              # PdfEvidenceViewer, CodeGraphView, AiSignalVisualDashboard, EvaluationSubNav
+│   │   ├── layout/                  # Sidebar, Topbar, ProtectedRoute
+│   │   └── ui/                      # Button, Card, Badge, Modal
+│   ├── context/                     # AuthContext (JWT access/refresh lifecycle)
+│   ├── services/                    # Axios clients gọi API thật (auth, course, project, group, rubric, submission, pipeline...)
+│   └── types/                       # TypeScript interfaces khớp schema Pydantic (pipeline1..4, submission...)
+├── package.json
+└── tsconfig.json                    # TypeScript strict: true
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Quick Start
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Yêu cầu
+- Node.js `20+` và `npm`
+- `UniSystem-Auth` đang chạy tại `http://127.0.0.1:8001`
+- `UniSystem-BE` đang chạy tại `http://127.0.0.1:8000`
 
-## Learn More
+### 1. Cài đặt dependencies
 
-To learn more about Next.js, take a look at the following resources:
+```powershell
+npm install
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 2. Cấu hình proxy (tùy chọn)
+Mặc định trong `next.config.ts`:
+- `/api/v1/auth/*` $\rightarrow$ `AUTH_SERVICE_URL` (mặc định `http://127.0.0.1:8001`)
+- `/api/v1/*` và `/health` $\rightarrow$ `BACKEND_URL` (mặc định `http://127.0.0.1:8000`)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Chỉ cần tạo `.env.local` nếu bạn chạy Auth hoặc Backend trên host/cổng khác.
 
-## Deploy on Vercel
+### 3. Kiểm tra kiểu tĩnh TypeScript & Khởi chạy Dev Server (cổng `3000`)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```powershell
+# Kiểm tra kiểu tĩnh (kỳ vọng: 0 lỗi)
+npx tsc --noEmit
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# Chạy máy chủ phát triển
+npm run dev
+```
+
+Mở trình duyệt tại `http://localhost:3000` (tài khoản giảng viên mẫu sau khi seed: `gv1@hcmut.edu.vn` / `Password123!`).
+
+---
+
+## Scripts
+
+| Lệnh | Mô tả |
+|------|-------|
+| `npm run dev` | Khởi chạy Next.js dev server (cổng `3000`) |
+| `npx tsc --noEmit` | Kiểm tra kiểu tĩnh toàn bộ dự án (`strict: true`) |
+| `npm run lint` | Kiểm tra ESLint |
+| `npm run build` | Build production bundle |

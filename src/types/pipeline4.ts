@@ -53,6 +53,7 @@ export interface EligibilitySummary {
   total_blocks: number;
   eligible_blocks: number;
   excluded_blocks: number;
+  analyzed_segments?: number;
   analyzed_word_count: number;
   exclusion_breakdown: Record<string, number>;
 }

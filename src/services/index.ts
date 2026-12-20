@@ -1,8 +1,4 @@
-export * from './evaluation.service';
 export * from './rubric.service';
-export * from './citation.service';
-export * from './code-audit.service';
-export * from './ai-signal.service';
 export * from './auth.service';
 export * from './user.service';
 export * from './course.service';
@@ -12,6 +8,5 @@ export * from './submission.service';
 export * from './upload.service';
 export * from './reference.service';
 export * from './pipeline.service';
-export * from './mockP2Result';
 export * from './system.service';
 export { default as api } from './api';

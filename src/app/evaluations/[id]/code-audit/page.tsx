@@ -52,7 +52,6 @@ import {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_REAL_SUBMISSION_ID = '2387a33f-cb2d-40ef-808b-291348cb17c9';
 
 interface GroupedEvidenceFile {
   path: string;
@@ -154,9 +153,7 @@ const CLAIM_TYPE_LABEL: Record<string, string> = {
 export default function CodeAuditPage() {
   const params = useParams();
   const routeId = typeof params.id === 'string' ? params.id : '';
-  const targetSubmissionId = UUID_REGEX.test(routeId)
-    ? routeId
-    : DEFAULT_REAL_SUBMISSION_ID;
+  const targetSubmissionId = UUID_REGEX.test(routeId) ? routeId : '';
 
   // Core data state
   const [loading, setLoading] = useState(true);
@@ -166,8 +163,8 @@ export default function CodeAuditPage() {
 
   // Submission metadata
   const [meta, setMeta] = useState({
-    projectTitle: 'Đồ án chuyên ngành',
-    groupName: 'Nhóm sinh viên',
+    projectTitle: 'Đang tải thông tin đề án...',
+    groupName: 'Đang tải...',
     attemptNo: 1,
   });
 
@@ -214,6 +211,11 @@ export default function CodeAuditPage() {
   );
 
   const loadCodeAuditData = useCallback(async () => {
+    if (!targetSubmissionId) {
+      setLoading(false);
+      setLoadError('Mã bài nộp không hợp lệ.');
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     try {

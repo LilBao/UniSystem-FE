@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   FileText,
@@ -11,6 +12,8 @@ import {
   ChevronLeft,
   ChevronDown,
   ChevronUp,
+  Clock,
+  Cpu,
   MapPin,
   GripVertical,
   X,
@@ -48,11 +51,9 @@ import {
   CriterionScoringResult,
   Pipeline1DetailResult,
 } from '@/types';
-import { MOCK_SUBMISSION_REPORT } from './mockEvaluationReportData';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_REAL_SUBMISSION_ID = '2387a33f-cb2d-40ef-808b-291348cb17c9';
 
 interface UiEvidenceItem extends PdfHighlightTarget {
   blockType: string;
@@ -241,8 +242,8 @@ function getRankLabel(score: number): string {
 
 function EvaluationDetailMinimal() {
   const params = useParams();
-  const routeId = (params?.id as string) || DEFAULT_REAL_SUBMISSION_ID;
-  const targetSubmissionId = UUID_REGEX.test(routeId) ? routeId : DEFAULT_REAL_SUBMISSION_ID;
+  const routeId = typeof params?.id === 'string' ? params.id : '';
+  const targetSubmissionId = UUID_REGEX.test(routeId) ? routeId : '';
 
   // Live Pipeline 1 & Submission Metadata State
   const [loading, setLoading] = useState(true);
@@ -250,6 +251,7 @@ function EvaluationDetailMinimal() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [p1Result, setP1Result] = useState<Pipeline1DetailResult | null>(null);
   const [criteriaList, setCriteriaList] = useState<UiCriterionItem[]>([]);
+  const [hasManualScoreEdit, setHasManualScoreEdit] = useState(false);
 
   const [meta, setMeta] = useState<{
     projectTitle: string;
@@ -257,10 +259,10 @@ function EvaluationDetailMinimal() {
     attemptNo: number;
     pdfTotalPages: number;
   }>({
-    projectTitle: MOCK_SUBMISSION_REPORT.projectName,
-    groupName: MOCK_SUBMISSION_REPORT.groupName,
-    attemptNo: 2,
-    pdfTotalPages: MOCK_SUBMISSION_REPORT.pdfTotalPages,
+    projectTitle: 'Đang tải thông tin đề án...',
+    groupName: 'Đang tải...',
+    attemptNo: 1,
+    pdfTotalPages: 1,
   });
 
   // UI view state
@@ -301,17 +303,43 @@ function EvaluationDetailMinimal() {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
   const loadEvaluationData = useCallback(async () => {
+    if (!targetSubmissionId) {
+      setLoading(false);
+      setLoadError('Mã bài nộp không hợp lệ.');
+      return;
+    }
     setLoading(true);
     setLoadError(null);
+    setHasManualScoreEdit(false);
     try {
       const [subRes, p1Res] = await Promise.all([
         submissionService.getSubmissionDetail(targetSubmissionId).catch(() => null),
         pipelineService.getPipeline1Results(targetSubmissionId).catch(() => null),
       ]);
 
+      let maxEvidencePage = 1;
+      if (p1Res && p1Res.criteria_results && p1Res.criteria_results.length > 0) {
+        setP1Result(p1Res);
+        const mapped = mapPipeline1ToUiCriteria(p1Res);
+        setCriteriaList(mapped);
+        setTeacherComment((prev) => prev || p1Res.executive_summary || '');
+        for (const c of mapped) {
+          for (const ev of c.evidences) {
+            if (ev.page > maxEvidencePage) maxEvidencePage = ev.page;
+          }
+        }
+        if (mapped[0]) {
+          setActiveCriterionId(mapped[0].id);
+          setActiveEvidence(mapped[0].evidences[0] || null);
+        }
+      } else {
+        setP1Result(null);
+        setCriteriaList([]);
+      }
+
       if (subRes) {
-        let projectTitle = MOCK_SUBMISSION_REPORT.projectName;
-        let groupName = MOCK_SUBMISSION_REPORT.groupName;
+        let projectTitle = `Bài nộp ${targetSubmissionId.slice(0, 8)}`;
+        let groupName = 'Nhóm sinh viên';
         try {
           const [proj, groupsRes] = await Promise.all([
             projectService.getProject(subRes.project_id).catch(() => null),
@@ -323,26 +351,12 @@ function EvaluationDetailMinimal() {
         } catch {
           // keep fallback metadata
         }
-        setMeta((prev) => ({
-          ...prev,
+        setMeta({
           projectTitle,
           groupName,
           attemptNo: subRes.attempt_no || 1,
-        }));
-      }
-
-      if (p1Res && p1Res.criteria_results && p1Res.criteria_results.length > 0) {
-        setP1Result(p1Res);
-        const mapped = mapPipeline1ToUiCriteria(p1Res);
-        setCriteriaList(mapped);
-        setTeacherComment((prev) => prev || p1Res.executive_summary || '');
-        if (mapped[0]) {
-          setActiveCriterionId(mapped[0].id);
-          setActiveEvidence(mapped[0].evidences[0] || null);
-        }
-      } else {
-        setP1Result(null);
-        setCriteriaList([]);
+          pdfTotalPages: maxEvidencePage,
+        });
       }
     } catch (err: unknown) {
       setLoadError(
@@ -454,12 +468,33 @@ function EvaluationDetailMinimal() {
 
   const calculatedTotalScore = useMemo(() => {
     if (criteriaList.length === 0) return 0;
+    if (!hasManualScoreEdit && typeof p1Result?.total_raw_score === 'number') {
+      return Number(p1Result.total_raw_score.toFixed(2));
+    }
     const totalWeight = criteriaList.reduce((acc, item) => acc + item.weightPercent, 0) || 100;
     const sum = criteriaList.reduce(
       (acc, item) => acc + item.score * (item.weightPercent / totalWeight),
       0
     );
     return Number(sum.toFixed(2));
+  }, [criteriaList, hasManualScoreEdit, p1Result]);
+
+  const dynamicChapters = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const c of criteriaList) {
+      for (const ev of c.evidences) {
+        const title = (ev.section || ev.label || '').trim();
+        if (!title) continue;
+        const existing = seen.get(title);
+        if (existing === undefined || ev.page < existing) {
+          seen.set(title, ev.page);
+        }
+      }
+    }
+    return Array.from(seen.entries())
+      .map(([title, page]) => ({ title, page }))
+      .sort((a, b) => a.page - b.page)
+      .slice(0, 20);
   }, [criteriaList]);
 
   const needReviewCount = useMemo(
@@ -478,6 +513,7 @@ function EvaluationDetailMinimal() {
 
   const handleUpdateCriterionScore = (criterionId: string, newScore: number) => {
     const clamped = Math.max(0, Math.min(10, Number(newScore.toFixed(1))));
+    setHasManualScoreEdit(true);
     setCriteriaList((prev) =>
       prev.map((c) => (c.id === criterionId ? { ...c, score: clamped } : c))
     );
@@ -553,18 +589,45 @@ function EvaluationDetailMinimal() {
         ]}
       />
 
-      <div className="px-6 py-6 md:px-10 max-w-6xl mx-auto w-full space-y-5">
-        {/* 1. Calm Single-Row Header */}
-        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight truncate">
-              {meta.projectTitle}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              {meta.groupName} · Lần nộp {meta.attemptNo}
-              {p1Result?.model_version ? ` · ${p1Result.model_version}` : ''}
-              {p1Result?.scoring_method ? ` · ${p1Result.scoring_method.toUpperCase()}` : ''}
-            </p>
+      <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        {/* 1. Compact Header (synchronized with P2, P3, P4) */}
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Link
+              href="/overview"
+              className="mt-0.5 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors shrink-0"
+              title="Quay lại danh sách bài đánh giá"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
+                {meta.projectTitle}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 mt-0.5">
+                <span className="font-medium text-slate-700">{meta.groupName}</span>
+                <span>·</span>
+                <span>Lần nộp #{meta.attemptNo}</span>
+                {p1Result?.model_version && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Cpu className="w-3 h-3 text-slate-400" />
+                      {p1Result.model_version}
+                    </span>
+                  </>
+                )}
+                {typeof p1Result?.duration_seconds === 'number' && (
+                  <>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-slate-400" />
+                      {p1Result.duration_seconds.toFixed(1)}s
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -1425,7 +1488,7 @@ function EvaluationDetailMinimal() {
                 currentPage={currentPdfPage}
                 onPageChange={setCurrentPdfPage}
                 jumpRequest={jumpRequest}
-                chapters={MOCK_SUBMISSION_REPORT.quickChapters}
+                chapters={dynamicChapters}
                 activeEvidence={activeEvidence}
                 highlightEnabled={highlightEnabled}
                 onToggleHighlight={() => setHighlightEnabled((v) => !v)}

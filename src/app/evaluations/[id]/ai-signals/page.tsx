@@ -49,7 +49,6 @@ import {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_REAL_SUBMISSION_ID = '2387a33f-cb2d-40ef-808b-291348cb17c9';
 
 const LEVEL_META: Record<
   AISignalLevel,
@@ -97,9 +96,7 @@ const LANGUAGE_LABEL: Record<string, string> = {
 function AiSignalsContent() {
   const params = useParams();
   const routeId = typeof params.id === 'string' ? params.id : '';
-  const targetSubmissionId = UUID_REGEX.test(routeId)
-    ? routeId
-    : DEFAULT_REAL_SUBMISSION_ID;
+  const targetSubmissionId = UUID_REGEX.test(routeId) ? routeId : '';
 
   // Core state
   const [loading, setLoading] = useState(true);
@@ -109,8 +106,8 @@ function AiSignalsContent() {
 
   // Submission metadata
   const [meta, setMeta] = useState({
-    projectTitle: 'Đồ án chuyên ngành',
-    groupName: 'Nhóm sinh viên',
+    projectTitle: 'Đang tải thông tin đề án...',
+    groupName: 'Đang tải...',
     attemptNo: 1,
   });
 
@@ -134,6 +131,11 @@ function AiSignalsContent() {
   const [currentPdfPage, setCurrentPdfPage] = useState<number>(1);
 
   const loadData = useCallback(async () => {
+    if (!targetSubmissionId) {
+      setLoading(false);
+      setLoadError('Mã bài nộp không hợp lệ.');
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     try {
@@ -704,8 +706,11 @@ function AiSignalsContent() {
               </div>
 
               <span className="text-[11px] text-slate-500">
-                Đã loại <b>{p4Result.eligibility.excluded_blocks}</b> khối phi văn xuôi (bảng, code,
-                mục lục, OCR lỗi) để tránh báo oan
+                Đã lọc <b>{p4Result.eligibility.excluded_blocks}</b>/
+                {p4Result.eligibility.total_blocks} khối (phi văn xuôi, mục lục, ngắn/rỗng); giữ{' '}
+                <b>{p4Result.eligibility.eligible_blocks}</b> khối → gộp thành{' '}
+                <b>{p4Result.eligibility.analyzed_segments || p4Result.segments.length}</b> đoạn
+                phân tích
               </span>
             </div>
 
