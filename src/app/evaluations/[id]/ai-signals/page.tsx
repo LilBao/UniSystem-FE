@@ -508,7 +508,7 @@ function AiSignalsContent() {
                                 : 'bg-emerald-300'
                           }`}
                         />
-                        Tin cậy phân tích {Math.round(p4Result.confidence * 100)}%
+                        Tín hiệu heuristic · Chưa hiệu chuẩn
                       </span>
                     </div>
                   </div>
